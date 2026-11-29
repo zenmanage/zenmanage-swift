@@ -61,8 +61,34 @@ final class SegmentRuleTests: XCTestCase {
         }
     }
 
+    func testARuleWithoutAMemberListNeverMatches() throws {
+        for values in ["", #", "values": null"#] {
+            for comparer in expectations.keys {
+                let json = #"{"selector": "segment", "comparer": "\#(comparer)"\#(values)}"#
+
+                XCTAssertFalse(
+                    try matches(json, context: .single(type: "user", identifier: "a")),
+                    "\(comparer)\(values)"
+                )
+            }
+        }
+    }
+
+    func testAContextRuleWithAnEmptyValueListNeverMatches() throws {
+        for comparer in expectations.keys {
+            let json = #"{"selector": "context", "comparer": "\#(comparer)", "values": []}"#
+
+            XCTAssertFalse(try matches(json, context: .single(type: "user", identifier: "a")), comparer)
+        }
+    }
+
     private func matches(_ comparer: String, values: String, context: Context) throws -> Bool {
         let json = #"{"selector": "segment", "comparer": "\#(comparer)", "values": \#(values)}"#
+
+        return try matches(json, context: context)
+    }
+
+    private func matches(_ json: String, context: Context) throws -> Bool {
         let condition = try JSONDecoder().decode(RuleCondition.self, from: Data(json.utf8))
         let rule = Rule(criteria: condition, value: .boolean(true))
 

@@ -126,8 +126,8 @@ final class RuleEngine {
             .map(\.identifier) ?? []
 
         // A segment's values are its member list, so every one of them counts. An empty list
-        // is an empty segment, which leaves everyone outside it.
-        if clause.attribute == "segment", let matchesMembers = Self.segmentComparisons[clause.comparison] {
+        // is an empty segment, which leaves everyone outside it. A missing list isn't one.
+        if clause.attribute == "segment", clause.value != nil, let matchesMembers = Self.segmentComparisons[clause.comparison] {
             return matchingTargets.contains(identifier) == matchesMembers
         }
 
