@@ -42,6 +42,10 @@ struct RolloutBucketer {
 }
 
 final class RuleEngine {
+    /// Segment comparisons, each with whether it matches the segment's members (`true`) or
+    /// everyone else (`false`).
+    private static let segmentComparisons = ["equal": true, "in": true, "notequal": false, "notin": false]
+
     /// Returns the first rule that matches the context, lowest `position` first.
     ///
     /// The rules payload isn't guaranteed to arrive in `position` order, so the engine
@@ -120,6 +124,12 @@ final class RuleEngine {
         let matchingTargets = clause.value?.targets
             .filter { $0.type == nil || $0.type == context.type }
             .map(\.identifier) ?? []
+
+        // A segment's values are its member list, so every one of them counts. An empty list
+        // is an empty segment, which leaves everyone outside it.
+        if clause.attribute == "segment", let matchesMembers = Self.segmentComparisons[clause.comparison] {
+            return matchingTargets.contains(identifier) == matchesMembers
+        }
 
         guard !matchingTargets.isEmpty else {
             return false
