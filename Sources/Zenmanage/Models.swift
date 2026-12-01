@@ -224,52 +224,36 @@ public enum FlagValue: Hashable, Sendable, Codable {
         }
     }
 
+    /// The boolean value, following the cross-SDK coercion table: a boolean flag returns its
+    /// value, every other recognized type returns `true`. Use `Flag.isEnabled()` to read a
+    /// boolean flag without that fallback.
     public var boolValue: Bool {
         switch self {
         case let .boolean(value):
             return value
-        case let .string(value):
-            return !value.isEmpty && value.lowercased() != "false" && value != "0"
-        case let .number(value):
-            return value != 0
-        case .json:
+        case .string, .number, .json:
             return true
         case .unknown:
             return false
         }
     }
 
+    /// The string value: a string flag returns its value, every other type returns `""`.
     public var stringValue: String {
         switch self {
-        case let .boolean(value):
-            return String(value)
         case let .string(value):
             return value
-        case let .number(value):
-            // `Int(value)` traps outside `Int`'s range (and for infinity/NaN), so whole numbers
-            // too large to be exact integers fall through to `String(value)` instead.
-            if value.rounded() == value, abs(value) < 1e15 {
-                return String(Int(value))
-            }
-            return String(value)
-        case .json:
-            return ""
-        case .unknown:
+        case .boolean, .number, .json, .unknown:
             return ""
         }
     }
 
+    /// The number value: a number flag returns its value, every other type returns `0`.
     public var numberValue: Double {
         switch self {
-        case let .boolean(value):
-            return value ? 1 : 0
-        case let .string(value):
-            return Double(value) ?? 0
         case let .number(value):
             return value
-        case .json:
-            return 0
-        case .unknown:
+        case .boolean, .string, .json, .unknown:
             return 0
         }
     }
@@ -289,8 +273,24 @@ public enum FlagValue: Hashable, Sendable, Codable {
 }
 
 extension FlagValue: CustomStringConvertible {
+    /// A readable rendering of the value for logs and debugging. Unlike `stringValue`, which
+    /// is `""` for every non-string value, this shows what the flag holds.
     public var description: String {
-        stringValue
+        switch self {
+        case let .boolean(value):
+            return String(value)
+        case let .string(value):
+            return value
+        case let .number(value):
+            // `Int(value)` traps outside `Int`'s range (and for infinity/NaN), so whole numbers
+            // too large to be exact integers fall through to `String(value)` instead.
+            if value.rounded() == value, abs(value) < 1e15 {
+                return String(Int(value))
+            }
+            return String(value)
+        case .json, .unknown:
+            return ""
+        }
     }
 }
 
