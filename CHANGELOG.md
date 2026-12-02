@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `asBool()`, `asString()` and `asNumber()` now follow the cross-SDK coercion table, as the README already described. A flag answers `asString()` and `asNumber()` only for its own type, and `asBool()` is `true` for every non-boolean flag. The same change applies to `FlagValue.boolValue`, `stringValue` and `numberValue`, and to the Objective-C bridge. Code that works today can get different values:
+  - `asBool()` returned `false` for a number `0`, a string `""`, `"0"` or `"false"`. It now returns `true`. To read a boolean flag, use `isEnabled()`.
+  - `asString()` returned `"true"`, `"false"` or `"42"` for a boolean or number flag. It now returns `""`.
+  - `asNumber()` returned `1` or `0` for a boolean flag and `42` for the string `"42"`. It now returns `0`.
+- `FlagValue.description` still shows the value for logs and debugging (`"true"`, `"42"`). It no longer goes through `stringValue`.
+
 ## [1.0.2] - 2026-11-29
 
 ### Fixed

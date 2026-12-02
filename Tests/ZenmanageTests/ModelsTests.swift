@@ -52,42 +52,59 @@ final class FlagValueTests: XCTestCase {
     func testBoolValueCoercion() {
         XCTAssertTrue(FlagValue.boolean(true).boolValue)
         XCTAssertFalse(FlagValue.boolean(false).boolValue)
+        // Every non-boolean flag is `true`, whatever it holds: the value is never inspected.
         XCTAssertTrue(FlagValue.string("yes").boolValue)
-        XCTAssertFalse(FlagValue.string("").boolValue)
-        XCTAssertFalse(FlagValue.string("FALSE").boolValue)
-        XCTAssertFalse(FlagValue.string("0").boolValue)
+        XCTAssertTrue(FlagValue.string("").boolValue)
+        XCTAssertTrue(FlagValue.string("FALSE").boolValue)
+        XCTAssertTrue(FlagValue.string("false").boolValue)
+        XCTAssertTrue(FlagValue.string("0").boolValue)
         XCTAssertTrue(FlagValue.number(2).boolValue)
-        XCTAssertFalse(FlagValue.number(0).boolValue)
+        XCTAssertTrue(FlagValue.number(0).boolValue)
         XCTAssertTrue(FlagValue.json(["a": 1]).boolValue)
+        XCTAssertTrue(FlagValue.json([]).boolValue)
         XCTAssertFalse(FlagValue.unknown.boolValue)
     }
 
     func testStringValueCoercion() {
-        XCTAssertEqual(FlagValue.boolean(true).stringValue, "true")
         XCTAssertEqual(FlagValue.string("x").stringValue, "x")
-        XCTAssertEqual(FlagValue.number(1500).stringValue, "1500")
-        XCTAssertEqual(FlagValue.number(-3).stringValue, "-3")
-        XCTAssertEqual(FlagValue.number(2.5).stringValue, "2.5")
+        XCTAssertEqual(FlagValue.string("").stringValue, "")
+        // Only a string flag has a string value; every other type is "".
+        XCTAssertEqual(FlagValue.boolean(true).stringValue, "")
+        XCTAssertEqual(FlagValue.boolean(false).stringValue, "")
+        XCTAssertEqual(FlagValue.number(42).stringValue, "")
+        XCTAssertEqual(FlagValue.number(2.5).stringValue, "")
         XCTAssertEqual(FlagValue.json(["a": 1]).stringValue, "")
         XCTAssertEqual(FlagValue.unknown.stringValue, "")
-        XCTAssertEqual(FlagValue.number(1500).description, "1500")
     }
 
-    func testStringValueDoesNotTrapOnNumbersOutsideIntRange() {
+    func testDescriptionShowsTheValueEvenWhereStringValueIsEmpty() {
+        XCTAssertEqual(FlagValue.string("x").description, "x")
+        XCTAssertEqual(FlagValue.boolean(true).description, "true")
+        XCTAssertEqual(FlagValue.number(1500).description, "1500")
+        XCTAssertEqual(FlagValue.number(-3).description, "-3")
+        XCTAssertEqual(FlagValue.number(2.5).description, "2.5")
+        XCTAssertEqual(FlagValue.json(["a": 1]).description, "")
+        XCTAssertEqual(FlagValue.unknown.description, "")
+    }
+
+    func testDescriptionDoesNotTrapOnNumbersOutsideIntRange() {
         // `Int(value)` would trap for each of these.
-        XCTAssertFalse(FlagValue.number(1e300).stringValue.isEmpty)
-        XCTAssertFalse(FlagValue.number(9.3e18).stringValue.isEmpty)
-        XCTAssertFalse(FlagValue.number(-1e30).stringValue.isEmpty)
-        XCTAssertFalse(FlagValue.number(.infinity).stringValue.isEmpty)
-        XCTAssertFalse(FlagValue.number(.nan).stringValue.isEmpty)
+        XCTAssertFalse(FlagValue.number(1e300).description.isEmpty)
+        XCTAssertFalse(FlagValue.number(9.3e18).description.isEmpty)
+        XCTAssertFalse(FlagValue.number(-1e30).description.isEmpty)
+        XCTAssertFalse(FlagValue.number(.infinity).description.isEmpty)
+        XCTAssertFalse(FlagValue.number(.nan).description.isEmpty)
     }
 
     func testNumberValueCoercion() {
-        XCTAssertEqual(FlagValue.boolean(true).numberValue, 1)
-        XCTAssertEqual(FlagValue.boolean(false).numberValue, 0)
-        XCTAssertEqual(FlagValue.string("3.5").numberValue, 3.5)
-        XCTAssertEqual(FlagValue.string("abc").numberValue, 0)
         XCTAssertEqual(FlagValue.number(7).numberValue, 7)
+        XCTAssertEqual(FlagValue.number(0).numberValue, 0)
+        XCTAssertEqual(FlagValue.number(-2.5).numberValue, -2.5)
+        // Only a number flag has a number value; every other type is 0, even a numeric string.
+        XCTAssertEqual(FlagValue.boolean(true).numberValue, 0)
+        XCTAssertEqual(FlagValue.boolean(false).numberValue, 0)
+        XCTAssertEqual(FlagValue.string("42").numberValue, 0)
+        XCTAssertEqual(FlagValue.string("3.5").numberValue, 0)
         XCTAssertEqual(FlagValue.json([1, 2]).numberValue, 0)
         XCTAssertEqual(FlagValue.unknown.numberValue, 0)
     }
