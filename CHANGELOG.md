@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `asNumber()` returned `1` or `0` for a boolean flag and `42` for the string `"42"`. It now returns `0`.
 - `FlagValue.description` still shows the value for logs and debugging (`"true"`, `"42"`). It no longer goes through `stringValue`.
 
+### Fixed
+
+- `notequal` and `notin` rules on the `context` selector now match a context whose type none of the rule's targets apply to. A rule targeting the user `alice` with `notin` now matches an organization context; before, it matched only other users.
+- A context with an empty identifier (`""`) no longer matches `context` or `segment` rules, negated or not. It's treated the same as a context with no identifier.
+
 ## [1.0.2] - 2026-11-29
 
 ### Fixed
