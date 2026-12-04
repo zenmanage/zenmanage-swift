@@ -42,9 +42,10 @@ struct RolloutBucketer {
 }
 
 final class RuleEngine {
-    /// Segment comparisons, each with whether it matches the segment's members (`true`) or
-    /// everyone else (`false`).
-    private static let segmentComparisons = ["equal": true, "in": true, "notequal": false, "notin": false]
+    /// The comparisons that test whether a context is listed in a `context` or `segment`
+    /// rule, each with whether it matches the listed contexts (`true`) or everyone else
+    /// (`false`).
+    private static let membershipComparisons = ["equal": true, "in": true, "notequal": false, "notin": false]
 
     /// Returns the first rule that matches the context, lowest `position` first.
     ///
@@ -117,25 +118,33 @@ final class RuleEngine {
     }
 
     private func evaluateContextClause(_ clause: RuleCondition, context: Context) -> Bool {
-        guard let identifier = context.identifier else {
+        guard let identifier = context.identifier, !identifier.isEmpty, let targets = clause.value?.targets else {
             return false
         }
 
-        let matchingTargets = clause.value?.targets
+        let applicableTargets = targets
             .filter { $0.type == nil || $0.type == context.type }
-            .map(\.identifier) ?? []
+            .map(\.identifier)
+        let matchesListed = Self.membershipComparisons[clause.comparison]
 
         // A segment's values are its member list, so every one of them counts. An empty list
         // is an empty segment, which leaves everyone outside it. A missing list isn't one.
-        if clause.attribute == "segment", clause.value != nil, let matchesMembers = Self.segmentComparisons[clause.comparison] {
-            return matchingTargets.contains(identifier) == matchesMembers
+        if clause.attribute == "segment", let matchesListed {
+            return applicableTargets.contains(identifier) == matchesListed
         }
 
-        guard !matchingTargets.isEmpty else {
+        // A context rule without targets matches nothing, negated or not.
+        guard !targets.isEmpty else {
             return false
         }
 
-        return evaluate(values: [identifier], comparison: clause.comparison, targets: matchingTargets)
+        // With no target for this context's type, the context isn't listed, so only
+        // `notequal` and `notin` match.
+        guard !applicableTargets.isEmpty else {
+            return matchesListed == false
+        }
+
+        return evaluate(values: [identifier], comparison: clause.comparison, targets: applicableTargets)
     }
 
     private func evaluate(values: [String], comparison: String, targets: [String]) -> Bool {
