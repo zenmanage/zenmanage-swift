@@ -37,7 +37,7 @@ Add the package in Xcode or `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/zenmanage/zenmanage-swift.git", from: "1.0.0")
+    .package(url: "https://github.com/zenmanage/zenmanage-swift.git", from: "2.0.0")
 ]
 ```
 
