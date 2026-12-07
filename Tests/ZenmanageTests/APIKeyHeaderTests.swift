@@ -64,16 +64,16 @@ final class APIKeyHeaderTests: XCTestCase {
         XCTAssertFalse(rules.isEmpty)
         XCTAssertFalse(usage.isEmpty)
 
+        let clientAgent = "zenmanage-swift/\(ZenmanageSDK.version)"
+
         for request in metadata + usage {
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-ZEN-API-KEY"), "mob_test_key")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-ZEN-CLIENT-AGENT"), clientAgent)
         }
 
         for request in rules {
             XCTAssertNil(request.value(forHTTPHeaderField: "X-ZEN-API-KEY"))
-            XCTAssertEqual(
-                request.value(forHTTPHeaderField: "X-ZEN-CLIENT-AGENT"),
-                "zenmanage-swift/\(ZenmanageSDK.version)"
-            )
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-ZEN-CLIENT-AGENT"), clientAgent)
         }
     }
 }
