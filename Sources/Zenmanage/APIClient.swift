@@ -47,7 +47,7 @@ final class APIClient {
 
                 let rulesURL = try await getCdnRulesURL()
                 logger.debug("Fetching rules from CDN", metadata: ["url": rulesURL.absoluteString])
-                let rulesRequest = makeRequest(url: rulesURL, includeContentType: false)
+                let rulesRequest = makeRequest(url: rulesURL)
                 let rulesData = try await perform(request: rulesRequest)
                 let envelope = try decoder.decode(RulesEnvelope.self, from: rulesData)
 
@@ -79,7 +79,7 @@ final class APIClient {
 
     private func sendUsage(key: String, context: Context?, defaultValue: FlagValue?) async throws {
         let url = apiEndpoint.appendingPathComponent("v1/flags/\(key)/usage")
-        var request = makeRequest(url: url, timeout: min(requestTimeout, ZenmanageConfiguration.usageReportTimeout))
+        var request = makeAPIRequest(url: url, timeout: min(requestTimeout, ZenmanageConfiguration.usageReportTimeout))
         request.httpMethod = "POST"
 
         if let context, !context.isAnonymousWithoutData {
@@ -103,7 +103,7 @@ final class APIClient {
         let metadataURL = apiEndpoint.appendingPathComponent("v1/flag-json")
         logger.debug("Fetching rules metadata", metadata: ["url": metadataURL.absoluteString])
 
-        let data = try await perform(request: makeRequest(url: metadataURL))
+        let data = try await perform(request: makeAPIRequest(url: metadataURL))
         let metadata = try decoder.decode(MetadataEnvelope.self, from: data)
 
         guard let cdnURL = URL(string: metadata.data.cdn + metadata.data.path) else {
@@ -113,17 +113,22 @@ final class APIClient {
         return cdnURL
     }
 
-    private func makeRequest(url: URL, includeContentType: Bool = true, timeout: TimeInterval? = nil) -> URLRequest {
+    /// A request with no credentials, for the rules file on the CDN.
+    private func makeRequest(url: URL, timeout: TimeInterval? = nil) -> URLRequest {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout ?? requestTimeout
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(environmentToken, forHTTPHeaderField: "X-ZEN-API-KEY")
         request.setValue("\(clientAgent)/\(ZenmanageSDK.version)", forHTTPHeaderField: "X-ZEN-CLIENT-AGENT")
 
-        if includeContentType {
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
+        return request
+    }
+
+    /// A request to the Zenmanage API, the only place the environment key is sent.
+    private func makeAPIRequest(url: URL, timeout: TimeInterval? = nil) -> URLRequest {
+        var request = makeRequest(url: url, timeout: timeout)
+        request.setValue(environmentToken, forHTTPHeaderField: "X-ZEN-API-KEY")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         return request
     }

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The SDK no longer sends your environment key (`X-ZEN-API-KEY`) when it downloads the rules file
+  from the CDN. The CDN does not need it. The key is now sent only to the Zenmanage API.
+
 ## [2.0.0] - 2026-12-04
 
 ### Changed
