@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-12
+
 ### Security
 
 - The SDK no longer sends your environment key (`X-ZEN-API-KEY`) when it downloads the rules file
