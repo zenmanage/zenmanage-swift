@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A rules fetch that gets a 401, 403 or 404, from the API or the CDN, is no longer retried. The SDK made 3 attempts; it now makes one, then serves your defaults. 429, 5xx and network errors still get 3 attempts.
+
 ## [2.0.1] - 2026-12-12
 
 ### Security
