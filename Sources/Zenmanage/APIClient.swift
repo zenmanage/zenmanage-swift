@@ -9,6 +9,20 @@ private struct MetadataEnvelope: Decodable {
     }
 }
 
+/// A response outside 2xx. It keeps the status so the rules fetch can tell whether retrying can help.
+private struct HTTPStatusError: LocalizedError {
+    let statusCode: Int
+
+    var errorDescription: String? {
+        "Request failed with status \(statusCode)"
+    }
+
+    /// A bad key, a suspended account or a missing file: asking again can't change the answer.
+    var isRejection: Bool {
+        [401, 403, 404].contains(statusCode)
+    }
+}
+
 final class APIClient {
     private static let defaultClientAgent = "zenmanage-swift"
     private static let maxRetries = 3
@@ -34,6 +48,8 @@ final class APIClient {
         decoder.userInfo[.zenmanageLogger] = logger
     }
 
+    /// Fetches the rules: the API says where the rules file is, then the file is downloaded from there.
+    /// A 401, 403 or 404 from either request fails at once. Other failures get 3 attempts.
     func getRules() async throws -> RulesEnvelope {
         var lastError: Error?
 
@@ -53,6 +69,9 @@ final class APIClient {
 
                 logger.info("Successfully fetched rules", metadata: ["flag_count": "\(envelope.flags.count)"])
                 return envelope
+            } catch let error as HTTPStatusError where error.isRejection {
+                logger.warn("Failed to fetch rules, not retrying", metadata: ["error": error.localizedDescription])
+                throw ZenmanageError.fetchRules("Failed to fetch rules: \(error.localizedDescription)")
             } catch {
                 lastError = error
                 logger.warn("Failed to fetch rules", metadata: ["attempt": "\(attempt + 1)", "error": error.localizedDescription])
@@ -141,7 +160,7 @@ final class APIClient {
         }
 
         guard (200..<300).contains(httpResponse.statusCode) else {
-            throw ZenmanageError.fetchRules("Request failed with status \(httpResponse.statusCode)")
+            throw HTTPStatusError(statusCode: httpResponse.statusCode)
         }
 
         return data

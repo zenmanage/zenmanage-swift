@@ -75,7 +75,7 @@ let configuration = try ZenmanageConfiguration(
 let sdk = Zenmanage(configuration: configuration)
 ```
 
-`requestTimeout` is how long, in seconds, a request may wait for data before it fails (default `10`, the same as the other Zenmanage SDKs). Usage reports are capped at 5 seconds. A rules fetch makes up to three attempts, each with two requests (the rules location, then the rules file), after which `single()` falls back to your default value. In the worst case of a network that never answers that is about a minute at the default; lower `requestTimeout` if you'd rather give up sooner. Pass your own `urlSession` if you need proxy or certificate-pinning behavior.
+`requestTimeout` is how long, in seconds, a request may wait for data before it fails (default `10`, the same as the other Zenmanage SDKs). Usage reports are capped at 5 seconds. A rules fetch makes up to three attempts, each with two requests (the rules location, then the rules file), after which `single()` falls back to your default value. A request that answers 401, 403 or 404 is not retried: a wrong key or a missing file won't fix itself, so `single()` falls back at once. In the worst case of a network that never answers that is about a minute at the default; lower `requestTimeout` if you'd rather give up sooner. Pass your own `urlSession` if you need proxy or certificate-pinning behavior.
 
 ### Cache Options
 
