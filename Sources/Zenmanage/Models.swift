@@ -808,6 +808,43 @@ public final class DefaultsCollection {
 struct RulesEnvelope: Codable {
     let version: String
     let flags: [Flag]
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case flags
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(String.self, forKey: .version)
+        flags = try container.decode([SkippableFlag].self, forKey: .flags).compactMap(\.flag)
+    }
+}
+
+/// One entry of `flags` in the rules file. Decoding it never throws, so a flag this SDK can't
+/// read (no `type`, no `target`, a `target` of `[]`) is left out and treated the same as a
+/// flag that wasn't found, instead of failing the whole file.
+private struct SkippableFlag: Decodable {
+    let flag: Flag?
+
+    private enum CodingKeys: String, CodingKey {
+        case key
+    }
+
+    init(from decoder: Decoder) {
+        do {
+            flag = try Flag(from: decoder)
+        } catch {
+            flag = nil
+
+            let container = try? decoder.container(keyedBy: CodingKeys.self)
+            let key = try? container?.decode(String.self, forKey: .key)
+            (decoder.userInfo[.zenmanageLogger] as? any ZenmanageLogger)?.warn(
+                "Skipping a flag that couldn't be read; the rest of the rules keep evaluating",
+                metadata: ["key": key ?? "unknown"]
+            )
+        }
+    }
 }
 
 private struct AttributeValuePayload: Codable {

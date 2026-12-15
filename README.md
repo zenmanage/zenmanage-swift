@@ -131,7 +131,7 @@ if flag.isEnabled() {
 }
 ```
 
-The SDK hashes `salt:contextIdentifier` with CRC32B and assigns the context to a stable bucket from `0` to `99`. Increasing the rollout percentage only adds new users; it never flips an already-included user out of the rollout.
+The SDK hashes `salt:contextIdentifier` with CRC32B and assigns the context to a stable bucket from `0` to `99`. Increasing the rollout percentage only adds new users; it never flips an already-included user out of the rollout. A percentage below `0` includes nobody, and one above `100` includes everyone with an identifier.
 
 ## Default Values
 
@@ -245,4 +245,4 @@ CI fails below 90% line coverage and also builds the package for iOS, which `swi
 xcodebuild -scheme ZenmanageSwift -destination 'generic/platform=iOS' build
 ```
 
-The suite covers configuration validation and request timeouts, the `UserDefaults`, in-memory and null caches (including a cache that can't be read or written), rule evaluation against the payload shape the API serves, rule ordering by `position`, rollout bucketing, rule fetching, default handling, json flag decoding and coercion, tolerating unrecognized flag types, and the Objective-C bridge.
+The suite covers configuration validation and request timeouts, the `UserDefaults`, in-memory and null caches (including a cache that can't be read or written), rule evaluation against the payload shape the API serves, rule ordering by `position`, rollout bucketing, rule fetching, default handling, json flag decoding and coercion, tolerating unrecognized flag types and flags it can't read, and the Objective-C bridge.
