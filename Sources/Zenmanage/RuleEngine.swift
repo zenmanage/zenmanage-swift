@@ -26,11 +26,9 @@ struct RolloutBucketer {
         return crc ^ 0xFFFF_FFFF
     }
 
-    static func isInBucket(salt: String, contextIdentifier: String?, percentage: Double) throws -> Bool {
-        guard (0...100).contains(percentage) else {
-            throw ZenmanageError.evaluation("Percentage must be between 0 and 100")
-        }
-
+    /// A percentage outside 0 to 100 needs no special case: buckets run from 0 to 99, so
+    /// below 0 includes nobody and above 100 includes everyone with an identifier.
+    static func isInBucket(salt: String, contextIdentifier: String?, percentage: Double) -> Bool {
         guard let contextIdentifier, !contextIdentifier.isEmpty else {
             return false
         }

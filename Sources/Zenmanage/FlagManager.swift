@@ -63,7 +63,7 @@ public final class FlagManager {
     /// an unusable value.
     public func all() async throws -> [Flag] {
         let flags = try await ensureRulesLoaded()
-        return try flags.filter { !$0.isUnknownType }.map(evaluateFlag)
+        return flags.filter { !$0.isUnknownType }.map(evaluateFlag)
     }
 
     /// Returns a single flag by key.
@@ -81,7 +81,7 @@ public final class FlagManager {
 
         if let flag = flags.first(where: { $0.key == key && !$0.isUnknownType }) {
             apiClient.reportUsage(key: key, context: usageContext(), defaultValue: resolveEffectiveDefault(key: key, defaultValue: defaultValue))
-            return try evaluateFlag(flag)
+            return evaluateFlag(flag)
         }
 
         if let defaultValue {
@@ -208,11 +208,11 @@ public final class FlagManager {
     private func loadRulesFromAPI() async throws -> [Flag] {
         logger.info("Fetching rules from API", metadata: nil)
 
-        let envelope = try await apiClient.getRules()
+        let (envelope, payload) = try await apiClient.getRules()
         store.setFlags(envelope.flags)
 
         do {
-            let payload = try JSONEncoder().encode(envelope)
+            // Cached as it arrived, so a later release can still read what this one skipped.
             if let serialized = String(data: payload, encoding: .utf8) {
                 try cache.set(Self.cacheKey, value: serialized, ttl: cacheTTL)
             }
@@ -233,11 +233,11 @@ public final class FlagManager {
         return try decoder.decode(RulesEnvelope.self, from: data).flags
     }
 
-    private func evaluateFlag(_ flag: Flag) throws -> Flag {
+    private func evaluateFlag(_ flag: Flag) -> Flag {
         let selectedTarget: FlagTarget
         let selectedRules: [Rule]
 
-        if let rollout = flag.rollout, try RolloutBucketer.isInBucket(salt: rollout.salt, contextIdentifier: context.identifier, percentage: rollout.percentage) {
+        if let rollout = flag.rollout, RolloutBucketer.isInBucket(salt: rollout.salt, contextIdentifier: context.identifier, percentage: rollout.percentage) {
             selectedTarget = rollout.target
             selectedRules = rollout.rules
         } else {

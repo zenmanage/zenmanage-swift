@@ -109,7 +109,7 @@ final class RulesRetryTests: XCTestCase {
         respond(api: { $0 == 1 ? 429 : 200 })
 
         let client = APIClient(configuration: try makeConfiguration())
-        let rules = try await client.getRules()
+        let rules = try await client.getRules().envelope
 
         XCTAssertEqual(rules.flags.count, 2)
         XCTAssertEqual(apiRequests, 2)
