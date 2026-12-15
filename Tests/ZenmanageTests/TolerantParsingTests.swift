@@ -93,9 +93,12 @@ final class TolerantParsingTests: XCTestCase {
                 return (makeHTTPResponse(url: request.url!), Data(file.utf8))
             }
 
-            let flags = Zenmanage(configuration: try makeConfiguration()).flags()
+            let cache = InMemoryRuleCache()
+            let flags = Zenmanage(configuration: try makeConfiguration(cache: cache)).flags()
 
             try await assertOnlyTheUnreadableFlagIsMissing(flags, flag.name)
+            // The file is cached as it arrived, so a later release can still read what this one skipped.
+            XCTAssertEqual(try cache.get("zenmanage_rules"), file, flag.name)
         }
     }
 

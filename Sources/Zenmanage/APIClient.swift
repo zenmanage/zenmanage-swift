@@ -50,7 +50,7 @@ final class APIClient {
 
     /// Fetches the rules: the API says where the rules file is, then the file is downloaded from there.
     /// A 401, 403 or 404 from either request fails at once. Other failures get 3 attempts.
-    func getRules() async throws -> RulesEnvelope {
+    func getRules() async throws -> (envelope: RulesEnvelope, payload: Data) {
         var lastError: Error?
 
         for attempt in 0..<Self.maxRetries {
@@ -68,7 +68,7 @@ final class APIClient {
                 let envelope = try decoder.decode(RulesEnvelope.self, from: rulesData)
 
                 logger.info("Successfully fetched rules", metadata: ["flag_count": "\(envelope.flags.count)"])
-                return envelope
+                return (envelope, rulesData)
             } catch let error as HTTPStatusError where error.isRejection {
                 logger.warn("Failed to fetch rules, not retrying", metadata: ["error": error.localizedDescription])
                 throw ZenmanageError.fetchRules("Failed to fetch rules: \(error.localizedDescription)")

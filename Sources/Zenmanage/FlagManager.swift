@@ -208,11 +208,11 @@ public final class FlagManager {
     private func loadRulesFromAPI() async throws -> [Flag] {
         logger.info("Fetching rules from API", metadata: nil)
 
-        let envelope = try await apiClient.getRules()
+        let (envelope, payload) = try await apiClient.getRules()
         store.setFlags(envelope.flags)
 
         do {
-            let payload = try JSONEncoder().encode(envelope)
+            // Cached as it arrived, so a later release can still read what this one skipped.
             if let serialized = String(data: payload, encoding: .utf8) {
                 try cache.set(Self.cacheKey, value: serialized, ttl: cacheTTL)
             }

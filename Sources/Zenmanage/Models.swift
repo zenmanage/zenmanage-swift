@@ -805,7 +805,7 @@ public final class DefaultsCollection {
     }
 }
 
-struct RulesEnvelope: Codable {
+struct RulesEnvelope: Decodable {
     let version: String
     let flags: [Flag]
 
