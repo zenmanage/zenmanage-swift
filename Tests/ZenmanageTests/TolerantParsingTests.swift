@@ -41,7 +41,7 @@ final class TolerantParsingTests: XCTestCase {
     /// A client whose rules come from the cache, so any request it makes is a cache it threw away.
     private func manager(cached file: String, logger: any ZenmanageLogger = NullLogger()) throws -> (FlagManager, InMemoryRuleCache) {
         let cache = InMemoryRuleCache()
-        try cache.set("zenmanage_rules", value: file, ttl: 3600)
+        try cache.set("zenmanage_rules_v2", value: file, ttl: 3600)
 
         URLProtocolMock.requestHandler = { request in
             XCTFail("The SDK asked for \(request.url?.absoluteString ?? "?") instead of using its cache")
@@ -77,7 +77,7 @@ final class TolerantParsingTests: XCTestCase {
             let (flags, cache) = try manager(cached: file)
 
             try await assertOnlyTheUnreadableFlagIsMissing(flags, flag.name)
-            XCTAssertEqual(try cache.get("zenmanage_rules"), file, flag.name)
+            XCTAssertEqual(try cache.get("zenmanage_rules_v2"), file, flag.name)
         }
     }
 
@@ -98,7 +98,7 @@ final class TolerantParsingTests: XCTestCase {
 
             try await assertOnlyTheUnreadableFlagIsMissing(flags, flag.name)
             // The file is cached as it arrived, so a later release can still read what this one skipped.
-            XCTAssertEqual(try cache.get("zenmanage_rules"), file, flag.name)
+            XCTAssertEqual(try cache.get("zenmanage_rules_v2"), file, flag.name)
         }
     }
 
