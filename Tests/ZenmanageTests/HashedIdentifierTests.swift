@@ -190,6 +190,49 @@ final class HashedIdentifierTests: XCTestCase {
         }
     }
 
+    func testAComparisonThatNeedsTheTextNeverMatchesAHashedList() async throws {
+        for comparer in ["contains", "notcontains", "startswith", "notstartswith", "endswith", "notendswith", "gt", "lt"] {
+            for selector in ["context", "segment"] {
+                let file = rulesFile(
+                    marker: supportedMarker,
+                    flags: [flag("rule", selector: selector, comparer: comparer, values: [(Digest.user123, nil)])]
+                )
+
+                for context in [user123, stranger] {
+                    let values = try await served(file, to: context)
+
+                    XCTAssertEqual(values, ["rule": "fallback"], "\(selector) \(comparer)")
+                }
+            }
+        }
+    }
+
+    func testASegmentWithoutValuesMatchesNobodyAndAnEmptyOneHasEverybodyOutside() async throws {
+        let cases: [(values: String, comparer: String, expected: String)] = [
+            ("", "in", "fallback"),
+            ("", "notin", "fallback"),
+            (", \"values\": null", "in", "fallback"),
+            (", \"values\": null", "notin", "fallback"),
+            (", \"values\": []", "in", "fallback"),
+            (", \"values\": []", "notin", "match"),
+        ]
+
+        for (values, comparer, expected) in cases {
+            let file = rulesFile(marker: supportedMarker, flags: ["""
+            { "version": "1", "type": "string", "key": "rule", "name": "rule",
+              "target": { "version": "1", "value": { "version": "1", "value": { "string": "fallback" } } },
+              "rules": [ {
+                "criteria": { "selector": "segment", "comparer": "\(comparer)"\(values) },
+                "value": { "version": "1", "value": { "string": "match" } }
+              } ] }
+            """])
+
+            let served = try await served(file, to: user123)
+
+            XCTAssertEqual(served, ["rule": expected], "\(comparer) \(values)")
+        }
+    }
+
     /// Swift compares strings by canonical equivalence, which a raw file keeps relying on.
     /// Digests are of the code points as given.
     func testHashedIdentifiersAreNotNormalized() async throws {

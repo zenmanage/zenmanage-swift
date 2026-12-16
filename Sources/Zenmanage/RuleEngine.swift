@@ -137,6 +137,12 @@ final class RuleEngine {
             .map(\.identifier)
         let matchesListed = Self.membershipComparisons[clause.comparison]
 
+        // A digest only says whether two identifiers are the same, so no other comparison
+        // means anything against a hashed list.
+        if identifiers != .raw, matchesListed == nil {
+            return false
+        }
+
         // A segment's values are its member list, so every one of them counts. An empty list
         // is an empty segment, which leaves everyone outside it. A missing list isn't one.
         if clause.attribute == "segment", let matchesListed {
