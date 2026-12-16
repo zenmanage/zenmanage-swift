@@ -808,16 +808,20 @@ public final class DefaultsCollection {
 struct RulesEnvelope: Decodable {
     let version: String
     let flags: [Flag]
+    /// Belongs to `flags`: a salt is only ever used with the file it came in.
+    let identifierMatching: IdentifierMatching
 
     private enum CodingKeys: String, CodingKey {
         case version
         case flags
+        case identifierHash = "identifier_hash"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(String.self, forKey: .version)
         flags = try container.decode([SkippableFlag].self, forKey: .flags).compactMap(\.flag)
+        identifierMatching = try container.decodeIfPresent(IdentifierMatching.self, forKey: .identifierHash) ?? .raw
     }
 }
 

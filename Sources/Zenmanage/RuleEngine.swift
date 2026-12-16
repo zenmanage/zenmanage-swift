@@ -50,9 +50,11 @@ final class RuleEngine {
     /// The rules payload isn't guaranteed to arrive in `position` order, so the engine
     /// orders them itself, the same as the PHP, Ruby, and Flutter SDKs. Rules without a
     /// `position` count as `0`, and rules that share a position keep their payload order.
-    func evaluate(_ rules: [Rule], context: Context) -> Rule? {
+    ///
+    /// `identifiers` says how the rules file the rules came from lists identifiers.
+    func evaluate(_ rules: [Rule], context: Context, identifiers: IdentifierMatching = .raw) -> Rule? {
         for rule in Self.ordered(rules) {
-            if evaluate(rule, context: context) {
+            if evaluate(rule, context: context, identifiers: identifiers) {
                 return rule
             }
         }
@@ -75,21 +77,21 @@ final class RuleEngine {
             .map(\.element)
     }
 
-    private func evaluate(_ rule: Rule, context: Context) -> Bool {
+    private func evaluate(_ rule: Rule, context: Context, identifiers: IdentifierMatching) -> Bool {
         if !rule.clauses.isEmpty {
-            return rule.clauses.allSatisfy { evaluate($0, context: context) }
+            return rule.clauses.allSatisfy { evaluate($0, context: context, identifiers: identifiers) }
         }
 
         if let criteria = rule.criteria {
-            return evaluate(criteria, context: context)
+            return evaluate(criteria, context: context, identifiers: identifiers)
         }
 
         return true
     }
 
-    private func evaluate(_ clause: RuleCondition, context: Context) -> Bool {
+    private func evaluate(_ clause: RuleCondition, context: Context, identifiers: IdentifierMatching) -> Bool {
         if clause.attribute == "context" || clause.attribute == "segment" {
-            return evaluateContextClause(clause, context: context)
+            return evaluateContextClause(clause, context: context, identifiers: identifiers)
         }
 
         guard let attribute = context.attribute(forKey: clause.attribute) else {
@@ -115,8 +117,18 @@ final class RuleEngine {
         return evaluate(values: attribute.values, comparison: clause.comparison, targets: targets)
     }
 
-    private func evaluateContextClause(_ clause: RuleCondition, context: Context) -> Bool {
-        guard let identifier = context.identifier, !identifier.isEmpty, let targets = clause.value?.targets else {
+    private func evaluateContextClause(
+        _ clause: RuleCondition,
+        context: Context,
+        identifiers: IdentifierMatching
+    ) -> Bool {
+        // Whether there is an identifier is decided on the raw one. Without one, or when the
+        // file's identifiers can't be matched, no rule on them matches, negated or not.
+        guard
+            let rawIdentifier = context.identifier, !rawIdentifier.isEmpty,
+            let identifier = identifiers.listedForm(of: rawIdentifier),
+            let targets = clause.value?.targets
+        else {
             return false
         }
 

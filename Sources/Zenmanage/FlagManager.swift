@@ -1,31 +1,35 @@
 import Foundation
 
+/// The rules in memory. The flags and how their file lists identifiers are replaced
+/// together, so a salt is never used with another file's flags.
 final class FlagStore {
     private let lock = NSLock()
-    private var flags: [Flag]?
+    private var rules: RulesEnvelope?
 
-    func currentFlags() -> [Flag]? {
+    func currentRules() -> RulesEnvelope? {
         lock.lock()
         defer { lock.unlock() }
-        return flags
+        return rules
     }
 
-    func setFlags(_ flags: [Flag]) {
+    func setRules(_ rules: RulesEnvelope) {
         lock.lock()
-        self.flags = flags
+        self.rules = rules
         lock.unlock()
     }
 
     func clear() {
         lock.lock()
-        flags = nil
+        rules = nil
         lock.unlock()
     }
 }
 
 /// Fetches, caches, and evaluates flags for the current context.
 public final class FlagManager {
-    private static let cacheKey = "zenmanage_rules"
+    /// Releases before hashed identifiers cached under `zenmanage_rules`. A new key means one
+    /// of them never reads hashed rules after a downgrade.
+    private static let cacheKey = "zenmanage_rules_v2"
 
     private let apiClient: APIClient
     private let cache: any RuleCache
@@ -62,8 +66,10 @@ public final class FlagManager {
     /// to an SDK that predates json flag support) are omitted rather than returned with
     /// an unusable value.
     public func all() async throws -> [Flag] {
-        let flags = try await ensureRulesLoaded()
-        return flags.filter { !$0.isUnknownType }.map(evaluateFlag)
+        let rules = try await ensureRulesLoaded()
+        return rules.flags
+            .filter { !$0.isUnknownType }
+            .map { evaluateFlag($0, identifiers: rules.identifierMatching) }
     }
 
     /// Returns a single flag by key.
@@ -77,11 +83,11 @@ public final class FlagManager {
     /// this falls back the same way, rather than propagating the error — the caller should
     /// still get a usable value when one was provided.
     public func single(_ key: String, defaultValue: FlagValue? = nil) async throws -> Flag {
-        let flags = await loadFlagsOrFallBackToDefaults()
+        let rules = await loadRulesOrFallBackToDefaults()
 
-        if let flag = flags.first(where: { $0.key == key && !$0.isUnknownType }) {
+        if let rules, let flag = rules.flags.first(where: { $0.key == key && !$0.isUnknownType }) {
             apiClient.reportUsage(key: key, context: usageContext(), defaultValue: resolveEffectiveDefault(key: key, defaultValue: defaultValue))
-            return evaluateFlag(flag)
+            return evaluateFlag(flag, identifiers: rules.identifierMatching)
         }
 
         if let defaultValue {
@@ -179,37 +185,48 @@ public final class FlagManager {
         defaultValue ?? defaults.get(key)
     }
 
-    /// Loads the current flag set, falling back to an empty array (so callers fall
-    /// through to their own default handling) if rule-loading fails outright — e.g. an
-    /// invalid or unreachable environment token.
-    private func loadFlagsOrFallBackToDefaults() async -> [Flag] {
+    /// Loads the current rules, falling back to nil (so callers fall through to their own
+    /// default handling) if rule-loading fails outright — e.g. an invalid or unreachable
+    /// environment token.
+    private func loadRulesOrFallBackToDefaults() async -> RulesEnvelope? {
         do {
             return try await ensureRulesLoaded()
         } catch {
             logger.warn("Failed to load rules, falling back to configured defaults", metadata: ["error": error.localizedDescription])
-            return []
+            return nil
         }
     }
 
-    private func ensureRulesLoaded() async throws -> [Flag] {
-        if let flags = store.currentFlags() {
-            return flags
+    private func ensureRulesLoaded() async throws -> RulesEnvelope {
+        if let rules = store.currentRules() {
+            return rules
         }
 
-        if let cachedRules = try? cache.get(Self.cacheKey), let flags = try? decodeCachedFlags(cachedRules) {
-            logger.debug("Loaded rules from cache", metadata: ["flag_count": "\(flags.count)"])
-            store.setFlags(flags)
-            return flags
+        if let cachedRules = try? cache.get(Self.cacheKey), let rules = try? decodeCachedRules(cachedRules) {
+            logger.debug("Loaded rules from cache", metadata: ["flag_count": "\(rules.flags.count)"])
+            use(rules)
+            return rules
         }
 
         return try await loadRulesFromAPI()
     }
 
-    private func loadRulesFromAPI() async throws -> [Flag] {
+    private func use(_ rules: RulesEnvelope) {
+        if rules.identifierMatching == .unmatchable {
+            logger.warn(
+                "The rules hash identifiers in a way this SDK version cannot match, so no context or segment rule will match. Update the Zenmanage SDK.",
+                metadata: nil
+            )
+        }
+
+        store.setRules(rules)
+    }
+
+    private func loadRulesFromAPI() async throws -> RulesEnvelope {
         logger.info("Fetching rules from API", metadata: nil)
 
         let (envelope, payload) = try await apiClient.getRules()
-        store.setFlags(envelope.flags)
+        use(envelope)
 
         do {
             // Cached as it arrived, so a later release can still read what this one skipped.
@@ -220,20 +237,20 @@ public final class FlagManager {
             logger.warn("Failed to cache rules", metadata: ["error": error.localizedDescription])
         }
 
-        return envelope.flags
+        return envelope
     }
 
-    private func decodeCachedFlags(_ serialized: String) throws -> [Flag] {
+    private func decodeCachedRules(_ serialized: String) throws -> RulesEnvelope {
         guard let data = serialized.data(using: .utf8) else {
             throw ZenmanageError.cache("Cached rules are not valid UTF-8")
         }
 
         let decoder = JSONDecoder()
         decoder.userInfo[.zenmanageLogger] = logger
-        return try decoder.decode(RulesEnvelope.self, from: data).flags
+        return try decoder.decode(RulesEnvelope.self, from: data)
     }
 
-    private func evaluateFlag(_ flag: Flag) -> Flag {
+    private func evaluateFlag(_ flag: Flag, identifiers: IdentifierMatching) -> Flag {
         let selectedTarget: FlagTarget
         let selectedRules: [Rule]
 
@@ -249,7 +266,7 @@ public final class FlagManager {
             return flag.with(target: selectedTarget, rules: selectedRules)
         }
 
-        if let matchedRule = ruleEngine.evaluate(selectedRules, context: context) {
+        if let matchedRule = ruleEngine.evaluate(selectedRules, context: context, identifiers: identifiers) {
             let newTarget = FlagTarget(
                 version: selectedTarget.version,
                 expiredAt: selectedTarget.expiredAt,

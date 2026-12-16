@@ -245,4 +245,4 @@ CI fails below 90% line coverage and also builds the package for iOS, which `swi
 xcodebuild -scheme ZenmanageSwift -destination 'generic/platform=iOS' build
 ```
 
-The suite covers configuration validation and request timeouts, the `UserDefaults`, in-memory and null caches (including a cache that can't be read or written), rule evaluation against the payload shape the API serves, rule ordering by `position`, rollout bucketing, rule fetching, default handling, json flag decoding and coercion, tolerating unrecognized flag types and flags it can't read, and the Objective-C bridge.
+The suite covers configuration validation and request timeouts, the `UserDefaults`, in-memory and null caches (including a cache that can't be read or written), rule evaluation against the payload shape the API serves, rule ordering by `position`, rollout bucketing, rule fetching, default handling, json flag decoding and coercion, tolerating unrecognized flag types and flags it can't read, hashed identifiers, and the Objective-C bridge.
