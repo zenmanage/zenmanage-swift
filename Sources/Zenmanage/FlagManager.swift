@@ -63,21 +63,23 @@ public final class FlagManager {
     /// Returns all fetched flags evaluated against the current context.
     ///
     /// Flags whose type wasn't recognized by this SDK release (e.g. a json flag served
-    /// to an SDK that predates json flag support) are omitted rather than returned with
-    /// an unusable value.
+    /// to an SDK that predates json flag support), and flags whose value for this context
+    /// isn't one this release can read, are omitted rather than returned with an unusable
+    /// value.
     public func all() async throws -> [Flag] {
         let rules = try await ensureRulesLoaded()
         return rules.flags
             .filter { !$0.isUnknownType }
-            .map { evaluateFlag($0, identifiers: rules.identifierMatching) }
+            .compactMap { evaluateFlag($0, identifiers: rules.identifierMatching) }
     }
 
     /// Returns a single flag by key.
     ///
     /// A flag whose type wasn't recognized by this SDK release (e.g. a json flag served
-    /// to an SDK that predates json flag support) is treated the same as a flag that
-    /// wasn't found: it falls back to `defaultValue`, then the `DefaultsCollection`, then
-    /// throws.
+    /// to an SDK that predates json flag support), or whose value for this context isn't
+    /// one this release can read (the base value, a matched rule's value or the rollout's
+    /// value), is treated the same as a flag that wasn't found: it falls back to
+    /// `defaultValue`, then the `DefaultsCollection`, then throws.
     ///
     /// If loading rules fails outright (e.g. an invalid or unreachable environment token),
     /// this falls back the same way, rather than propagating the error — the caller should
@@ -85,9 +87,12 @@ public final class FlagManager {
     public func single(_ key: String, defaultValue: FlagValue? = nil) async throws -> Flag {
         let rules = await loadRulesOrFallBackToDefaults()
 
-        if let rules, let flag = rules.flags.first(where: { $0.key == key && !$0.isUnknownType }) {
+        if let rules,
+           let flag = rules.flags.first(where: { $0.key == key && !$0.isUnknownType }),
+           let evaluated = evaluateFlag(flag, identifiers: rules.identifierMatching)
+        {
             apiClient.reportUsage(key: key, context: usageContext(), defaultValue: resolveEffectiveDefault(key: key, defaultValue: defaultValue))
-            return evaluateFlag(flag, identifiers: rules.identifierMatching)
+            return evaluated
         }
 
         if let defaultValue {
@@ -250,7 +255,23 @@ public final class FlagManager {
         return try decoder.decode(RulesEnvelope.self, from: data)
     }
 
-    private func evaluateFlag(_ flag: Flag, identifiers: IdentifierMatching) -> Flag {
+    /// Evaluates the flag for the current context, or returns nil when the value that
+    /// evaluation picks isn't one this SDK release can read, so the caller treats the flag
+    /// as missing. The value is checked after the rollout and the rules have chosen it: a
+    /// readable base value doesn't save an unreadable rule value, and an unreadable base
+    /// value doesn't hide a readable rule value.
+    private func evaluateFlag(_ flag: Flag, identifiers: IdentifierMatching) -> Flag? {
+        let evaluated = evaluateSelectedTarget(flag, identifiers: identifiers)
+
+        if evaluated.value == .unknown {
+            logger.debug("Treating a flag whose value this SDK can't read as missing", metadata: ["key": flag.key])
+            return nil
+        }
+
+        return evaluated
+    }
+
+    private func evaluateSelectedTarget(_ flag: Flag, identifiers: IdentifierMatching) -> Flag {
         let selectedTarget: FlagTarget
         let selectedRules: [Rule]
 
