@@ -221,6 +221,43 @@ final class RolloutOnlyFlagTests: XCTestCase {
         }
     }
 
+    func testAJsonFlagsBareEmptyValueIsItsOwnValueNotAMissingOne() async throws {
+        let rolloutValue = #"{"version":"1","value":{"version":"1","value":{"json":{"on":true}}}}"#
+
+        for empty in ["{}", "[]"] {
+            let flag = #"{"version":"1","type":"json","key":"config","name":"config","target":{"version":"1","value":\#(empty)},"#
+                + #""rules":[],"rollout":\#(Self.rollout(target: rolloutValue))}"#
+
+            for flags in try managers(serving: Self.rules([flag])) {
+                let outside = try await flags.withContext(user(Self.outside)).single("config")
+                XCTAssertEqual(outside.value, .json(empty == "{}" ? .object([:]) : .array([])), empty)
+
+                let inside = try await flags.withContext(user(Self.inside)).single("config")
+                XCTAssertEqual(inside.value, .json(.object(["on": .boolean(true)])), empty)
+            }
+        }
+    }
+
+    func testABaseValueWithNothingInItAndNoRolloutStillLetsARuleServeOverIt() async throws {
+        let bases = [
+            #"{"version":"1","value":null}"#,
+            #"{"version":"1","value":{"version":"1","value":{}}}"#,
+        ]
+
+        for base in bases {
+            let file = Self.rules([Self.flag(target: base, rules: [Self.rule("ruled")], rollout: nil), Self.healthy])
+
+            for flags in try managers(serving: file) {
+                let us = try await flags.withContext(user(Self.outside)).single("new-flag", defaultValue: "fallback")
+                XCTAssertEqual(us.asString(), "ruled", base)
+                let elsewhere = try await flags.withContext(user(Self.outside, country: "DE")).single("new-flag", defaultValue: "fallback")
+                XCTAssertEqual(elsewhere.asString(), "fallback", base)
+                let keys = try await flags.withContext(user(Self.outside, country: "DE")).all().map(\.key)
+                XCTAssertEqual(keys, ["healthy"], base)
+            }
+        }
+    }
+
     func testAFlagWithNoValueAndNoUsableRolloutIsDropped() async throws {
         let rollouts: [(name: String, rollout: String?)] = [
             ("no rollout", nil),

@@ -549,14 +549,19 @@ public struct FlagTarget: Codable, Hashable, Sendable {
 extension JSONValue {
     /// Whether the raw `target` of a flag holds nothing at all: it is absent, `null`, `[]` or
     /// `{}`, or its value is. That is not the same as a value this release can't read, such as
-    /// `{"duration": "PT5S"}`.
-    static func holdsNothing(target: JSONValue?) -> Bool {
+    /// `{"duration": "PT5S"}`. A bare `{}` or `[]` as the value of a json flag is an empty json
+    /// value, which is something.
+    static func holdsNothing(target: JSONValue?, isJSONFlag: Bool) -> Bool {
         guard let target, case .object(let fields) = target else {
             return target.map { $0.isEmptyOrNull } ?? true
         }
 
-        guard let value = fields["value"], !value.isEmptyOrNull else {
+        guard let value = fields["value"] else {
             return true
+        }
+
+        if value.isEmptyOrNull {
+            return !(isJSONFlag && value != .null)
         }
 
         guard case .object(let wrapper) = value else {
@@ -651,17 +656,14 @@ public struct Flag: Codable, Hashable, Sendable {
         rules = try container.decodeIfPresent([Rule].self, forKey: .rules) ?? []
         rollout = try container.decodeIfPresent(Rollout.self, forKey: .rollout)
 
-        // A target with nothing in it (`[]`, `null`, `{}`, no value, an empty value) is the state of
-        // a flag whose only published value is rolling out. Only its rollout can serve it, so the
-        // flag is kept when it has one. A target that holds something this release can't read is
-        // kept as it is: it is not served, but a rule or the rollout may still serve over it.
-        if JSONValue.holdsNothing(target: try container.decodeIfPresent(JSONValue.self, forKey: .target)) {
-            guard rollout != nil else {
-                throw DecodingError.dataCorruptedError(
-                    forKey: .target, in: container, debugDescription: "The flag has no value"
-                )
-            }
+        // A target with nothing in it (`[]`, `null`, `{}`, no value, an empty value) next to a rollout
+        // is the state of a flag whose only published value is rolling out. Only the rollout can
+        // serve it, so the flag is kept. Without a rollout nothing changes: a target that fails to
+        // decode drops the flag, and one that holds something this release can't read is kept as it
+        // is, so a rule can still serve over it.
+        let rawTarget = try container.decodeIfPresent(JSONValue.self, forKey: .target)
 
+        if rollout != nil, JSONValue.holdsNothing(target: rawTarget, isJSONFlag: type == .json) {
             target = FlagTarget(value: .unknown)
             hasOwnTarget = false
         } else {
