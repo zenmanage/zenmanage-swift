@@ -50,24 +50,31 @@ final class UnreadableFlagValueTests: XCTestCase {
         #"{"version":"1","flags":["# + flags.joined(separator: ",") + "]}"
     }
 
-    private func manager(cached file: String, logger: any ZenmanageLogger = NullLogger()) throws -> FlagManager {
-        let cache = InMemoryRuleCache()
-        try cache.set("zenmanage_rules_v2", value: file, ttl: 3600)
+    /// A client serving `file`: from a cache that already holds it (any request then fails the
+    /// test), or, with `cache` empty, downloaded from the API.
+    private func manager(
+        serving file: String,
+        cachedFirst: Bool = true,
+        cache: InMemoryRuleCache = InMemoryRuleCache()
+    ) throws -> FlagManager {
+        if cachedFirst {
+            try cache.set("zenmanage_rules_v2", value: file, ttl: 3600)
+        }
 
         URLProtocolMock.requestHandler = { request in
+            if !cachedFirst {
+                if request.url?.host == "api.zenmanage.com" {
+                    return (makeHTTPResponse(url: request.url!), makeMetadataResponseJSON())
+                }
+
+                return (makeHTTPResponse(url: request.url!), Data(file.utf8))
+            }
+
             XCTFail("The SDK asked for \(request.url?.absoluteString ?? "?") instead of using its cache")
             return (makeHTTPResponse(url: request.url!, statusCode: 404), Data())
         }
 
-        let configuration = try ZenmanageConfiguration(
-            environmentToken: "mob_test_key",
-            cache: cache,
-            enableUsageReporting: false,
-            logger: logger,
-            urlSession: makeURLSession()
-        )
-
-        return Zenmanage(configuration: configuration).flags()
+        return Zenmanage(configuration: try makeConfiguration(cache: cache)).flags()
     }
 
     private let us = Context(type: "user", identifier: "u1", attributes: [Attribute("country", values: ["US"])])
@@ -85,7 +92,7 @@ final class UnreadableFlagValueTests: XCTestCase {
     }
 
     func testAnUnreadableBaseValueIsMissing() async throws {
-        let flags = try manager(cached: Self.rules([Self.flag(target: Self.unreadable), Self.readableFlag]))
+        let flags = try manager(serving: Self.rules([Self.flag(target: Self.unreadable), Self.readableFlag]))
 
         try await assertMissing(flags, "base value")
     }
@@ -93,14 +100,14 @@ final class UnreadableFlagValueTests: XCTestCase {
     func testAnUnreadableBaseValueIsMissingForEveryKnownType() async throws {
         for type in ["boolean", "string", "number", "json"] {
             let odd = #"{"version":"1","type":"\#(type)","key":"odd","name":"odd","target":{"version":"1","value":\#(Self.unreadable)}}"#
-            let flags = try manager(cached: Self.rules([odd, Self.readableFlag]))
+            let flags = try manager(serving: Self.rules([odd, Self.readableFlag]))
 
             try await assertMissing(flags, type)
         }
     }
 
     func testAnUnreadableBaseValueFallsBackToTheDefaultsCollectionThenThrows() async throws {
-        let flags = try manager(cached: Self.rules([Self.flag(target: Self.unreadable)]))
+        let flags = try manager(serving: Self.rules([Self.flag(target: Self.unreadable)]))
 
         let collected = try await flags
             .withDefaults(DefaultsCollection().set("odd", string: "from the collection"))
@@ -119,14 +126,14 @@ final class UnreadableFlagValueTests: XCTestCase {
 
     func testAnUnreadableBaseValueWithoutAMatchedRuleIsMissingEvenWhenARuleIsReadable() async throws {
         let rules = [Self.rule(position: 1, value: Self.readable("us"))]
-        let flags = try manager(cached: Self.rules([Self.flag(target: Self.unreadable, rules: rules), Self.readableFlag]))
+        let flags = try manager(serving: Self.rules([Self.flag(target: Self.unreadable, rules: rules), Self.readableFlag]))
 
         try await assertMissing(flags.withContext(elsewhere), "no rule matched")
     }
 
     func testAReadableRuleValueIsServedOverAnUnreadableBaseValue() async throws {
         let rules = [Self.rule(position: 1, value: Self.readable("us"))]
-        let flags = try manager(cached: Self.rules([Self.flag(target: Self.unreadable, rules: rules)])).withContext(us)
+        let flags = try manager(serving: Self.rules([Self.flag(target: Self.unreadable, rules: rules)])).withContext(us)
 
         let single = try await flags.single("odd", defaultValue: "fallback")
         XCTAssertEqual(single.asString(), "us")
@@ -137,14 +144,14 @@ final class UnreadableFlagValueTests: XCTestCase {
 
     func testAnUnreadableMatchedRuleValueIsMissing() async throws {
         let rules = [Self.rule(position: 1, value: Self.unreadable)]
-        let flags = try manager(cached: Self.rules([Self.flag(target: Self.readable("base"), rules: rules), Self.readableFlag]))
+        let flags = try manager(serving: Self.rules([Self.flag(target: Self.readable("base"), rules: rules), Self.readableFlag]))
 
         try await assertMissing(flags.withContext(us), "matched rule")
     }
 
     func testAnUnreadableRuleValueThatDoesNotMatchLeavesTheBaseValueServed() async throws {
         let rules = [Self.rule(position: 1, value: Self.unreadable)]
-        let flags = try manager(cached: Self.rules([Self.flag(target: Self.readable("base"), rules: rules)])).withContext(elsewhere)
+        let flags = try manager(serving: Self.rules([Self.flag(target: Self.readable("base"), rules: rules)])).withContext(elsewhere)
 
         let single = try await flags.single("odd", defaultValue: "fallback")
         XCTAssertEqual(single.asString(), "base")
@@ -155,7 +162,7 @@ final class UnreadableFlagValueTests: XCTestCase {
 
     func testAnUnreadableRolloutValueIsMissingInsideTheRolloutOnly() async throws {
         let inside = Self.rollout(target: Self.unreadable, percentage: 100)
-        let flags = try manager(cached: Self.rules([Self.flag(target: Self.readable("base"), rollout: inside), Self.readableFlag]))
+        let flags = try manager(serving: Self.rules([Self.flag(target: Self.readable("base"), rollout: inside), Self.readableFlag]))
 
         try await assertMissing(flags.withContext(Context(type: "user", identifier: "u1")), "inside the rollout")
 
@@ -170,14 +177,14 @@ final class UnreadableFlagValueTests: XCTestCase {
             rules: [Self.rule(position: 1, value: Self.unreadable)],
             percentage: 100
         )
-        let flags = try manager(cached: Self.rules([Self.flag(target: Self.readable("base"), rollout: rollout), Self.readableFlag]))
+        let flags = try manager(serving: Self.rules([Self.flag(target: Self.readable("base"), rollout: rollout), Self.readableFlag]))
 
         try await assertMissing(flags.withContext(us), "rollout rule")
     }
 
     func testAnUnreadableBaseValueDoesNotHideAReadableRolloutValue() async throws {
         let rollout = Self.rollout(target: Self.readable("new"), percentage: 100)
-        let flags = try manager(cached: Self.rules([Self.flag(target: Self.unreadable, rollout: rollout)]))
+        let flags = try manager(serving: Self.rules([Self.flag(target: Self.unreadable, rollout: rollout)]))
             .withContext(Context(type: "user", identifier: "u1"))
 
         let flag = try await flags.single("odd", defaultValue: "fallback")
@@ -186,17 +193,8 @@ final class UnreadableFlagValueTests: XCTestCase {
 
     func testADownloadedUnreadableValueIsMissing() async throws {
         let file = Self.rules([Self.flag(target: Self.unreadable), Self.readableFlag])
-
-        URLProtocolMock.requestHandler = { request in
-            if request.url?.host == "api.zenmanage.com" {
-                return (makeHTTPResponse(url: request.url!), makeMetadataResponseJSON())
-            }
-
-            return (makeHTTPResponse(url: request.url!), Data(file.utf8))
-        }
-
         let cache = InMemoryRuleCache()
-        let flags = Zenmanage(configuration: try makeConfiguration(cache: cache)).flags()
+        let flags = try manager(serving: file, cachedFirst: false, cache: cache)
 
         try await assertMissing(flags, "downloaded")
         // The file is cached as it arrived, so a later release can still read what this one can't.
