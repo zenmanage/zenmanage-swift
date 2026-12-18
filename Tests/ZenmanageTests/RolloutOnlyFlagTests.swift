@@ -310,6 +310,29 @@ final class RolloutOnlyFlagTests: XCTestCase {
         }
     }
 
+    func testARolloutValueThatIsThereButMalformedIsNotIgnored() async throws {
+        // `{"value": ...}` with a bare value is a target shape this SDK has always read, so it is not here.
+        let malformed = [
+            #""unexpected""#,
+            #"["unexpected"]"#,
+            #"{"version":"1","value":{"version":"1","value":"unexpected"}}"#,
+        ]
+
+        for target in malformed {
+            let rollout = Self.rollout(target: target, percentage: 100)
+            let file = Self.rules([Self.flag(target: Self.string("base"), rollout: rollout), Self.healthy])
+
+            for flags in try managers(serving: file) {
+                let scoped = flags.withContext(user(Self.inside))
+
+                // However this release reads such a value, the rollout is not ignored: the base value
+                // is not served to a context inside it.
+                let served = try await scoped.single("new-flag", defaultValue: "fallback")
+                XCTAssertNotEqual(served.asString(), "base", target)
+            }
+        }
+    }
+
     func testARolloutWithNoTargetAtAllIsIgnoredToo() async throws {
         let rollout = #"{"rules":[],"percentage":100,"salt":"s","status":"active"}"#
         let file = Self.rules([Self.flag(target: Self.string("base"), rollout: rollout), Self.healthy])
