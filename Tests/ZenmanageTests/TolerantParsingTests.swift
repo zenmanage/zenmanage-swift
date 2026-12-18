@@ -19,7 +19,8 @@ final class TolerantParsingTests: XCTestCase {
         ("no type", #"{"version":"1","key":"broken","name":"Broken","target":{"value":"a"}}"#),
         ("no key", #"{"version":"1","type":"string","name":"Broken","target":{"value":"a"}}"#),
         ("a rule without a value", #"{"version":"1","type":"string","key":"broken","name":"Broken","target":{"value":"a"},"rules":[{}]}"#),
-        ("an incomplete rollout", #"{"version":"1","type":"string","key":"broken","name":"Broken","target":{"value":"a"},"rollout":{}}"#),
+        ("an incomplete rollout", #"{"version":"1","type":"string","key":"broken","name":"Broken","target":{"value":"a"},"rollout":{"target":{"value":"b"}}}"#),
+        ("a rollout that is not an object", #"{"version":"1","type":"string","key":"broken","name":"Broken","target":{"value":"a"},"rollout":"active"}"#),
         ("not an object", #""broken""#),
         ("null", "null"),
     ]

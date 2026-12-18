@@ -279,14 +279,100 @@ final class RolloutOnlyFlagTests: XCTestCase {
         }
     }
 
-    func testAReadableBaseWithARolloutThatHasNoValueIsStillDropped() async throws {
-        let file = Self.rules([Self.flag(target: Self.string("base"), rollout: Self.rollout(target: "[]")), Self.healthy])
+    func testARolloutWithNoValueOfItsOwnIsIgnoredAndTheBaseValueIsServed() async throws {
+        let nothing = [
+            "[]",
+            "{}",
+            "null",
+            #"{"version":"1"}"#,
+            #"{"version":"1","value":null}"#,
+            #"{"version":"1","value":[]}"#,
+            #"{"version":"1","value":{}}"#,
+            #"{"version":"1","value":{"version":"1","value":{}}}"#,
+            #"{"version":"1","value":{"version":"1","value":null}}"#,
+        ]
+
+        for target in nothing {
+            // The rollout's rules are ignored with it: a context that matches one is served the base value.
+            let rollout = Self.rollout(target: target, rules: [Self.rule("rollout-us")], percentage: 100)
+            let file = Self.rules([Self.flag(target: Self.string("base"), rollout: rollout), Self.healthy])
+
+            for flags in try managers(serving: file) {
+                for identifier in [Self.inside, Self.outside] {
+                    let scoped = flags.withContext(user(identifier))
+
+                    let served = try await scoped.single("new-flag", defaultValue: "fallback")
+                    XCTAssertEqual(served.asString(), "base", "\(target) \(identifier)")
+                    let keys = try await scoped.all().map(\.key)
+                    XCTAssertEqual(keys, ["new-flag", "healthy"], "\(target) \(identifier)")
+                }
+            }
+        }
+    }
+
+    func testARolloutValueThatIsThereButMalformedIsNotIgnored() async throws {
+        // `{"value": ...}` with a bare value is a target shape this SDK has always read, so it is not here.
+        let malformed = [
+            #""unexpected""#,
+            #"["unexpected"]"#,
+            #"{"version":"1","value":{"version":"1","value":"unexpected"}}"#,
+        ]
+
+        for target in malformed {
+            let rollout = Self.rollout(target: target, percentage: 100)
+            let file = Self.rules([Self.flag(target: Self.string("base"), rollout: rollout), Self.healthy])
+
+            for flags in try managers(serving: file) {
+                let scoped = flags.withContext(user(Self.inside))
+
+                // However this release reads such a value, the rollout is not ignored: the base value
+                // is not served to a context inside it.
+                let served = try await scoped.single("new-flag", defaultValue: "fallback")
+                XCTAssertNotEqual(served.asString(), "base", target)
+            }
+        }
+    }
+
+    func testARolloutWithNoTargetAtAllIsIgnoredToo() async throws {
+        let rollout = #"{"rules":[],"percentage":100,"salt":"s","status":"active"}"#
+        let file = Self.rules([Self.flag(target: Self.string("base"), rollout: rollout), Self.healthy])
 
         for flags in try managers(serving: file) {
-            for identifier in [Self.inside, Self.outside] {
-                let keys = try await flags.withContext(user(identifier)).all().map(\.key)
-                XCTAssertEqual(keys, ["healthy"], identifier)
-            }
+            let served = try await flags.withContext(user(Self.inside)).single("new-flag", defaultValue: "fallback")
+            XCTAssertEqual(served.asString(), "base")
+        }
+    }
+
+    func testAnUnreadableRolloutValueStillMakesTheFlagMissingInsideTheRollout() async throws {
+        let unreadable = #"{"version":"1","value":{"version":"1","value":{"duration":"PT5S"}}}"#
+        let file = Self.rules([
+            Self.flag(target: Self.string("base"), rollout: Self.rollout(target: unreadable)),
+            Self.healthy,
+        ])
+
+        for flags in try managers(serving: file) {
+            let inside = flags.withContext(user(Self.inside))
+            let insideServed = try await inside.single("new-flag", defaultValue: "fallback")
+            XCTAssertEqual(insideServed.asString(), "fallback")
+            let insideKeys = try await inside.all().map(\.key)
+            XCTAssertEqual(insideKeys, ["healthy"])
+
+            let outside = flags.withContext(user(Self.outside))
+            let outsideServed = try await outside.single("new-flag", defaultValue: "fallback")
+            XCTAssertEqual(outsideServed.asString(), "base")
+            let outsideKeys = try await outside.all().map(\.key)
+            XCTAssertEqual(outsideKeys, ["new-flag", "healthy"])
+        }
+    }
+
+    func testAJSONFlagWithABareEmptyRolloutValueStillServesIt() async throws {
+        let flag = #"{"version":"1","type":"json","key":"config","name":"config","target":"#
+            + #"{"version":"1","value":{"version":"1","value":{"json":{"on":true}}}},"rules":[],"rollout":"#
+            + Self.rollout(target: #"{"version":"1","value":{}}"#, percentage: 100) + "}"
+
+        for flags in try managers(serving: Self.rules([flag])) {
+            let served = try await flags.withContext(user(Self.inside)).single("config")
+            XCTAssertEqual(served.value, .json(.object([:])))
         }
     }
 
