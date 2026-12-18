@@ -546,6 +546,46 @@ public struct FlagTarget: Codable, Hashable, Sendable {
     }
 }
 
+extension JSONValue {
+    /// Whether the raw `target` of a flag holds nothing at all: it is absent, `null`, `[]` or
+    /// `{}`, or its value is. That is not the same as a value this release can't read, such as
+    /// `{"duration": "PT5S"}`. A bare `{}` or `[]` as the value of a json flag is an empty json
+    /// value, which is something.
+    static func holdsNothing(target: JSONValue?, isJSONFlag: Bool) -> Bool {
+        guard let target, case .object(let fields) = target else {
+            return target.map { $0.isEmptyOrNull } ?? true
+        }
+
+        guard let value = fields["value"] else {
+            return true
+        }
+
+        if value.isEmptyOrNull {
+            return !(isJSONFlag && value != .null)
+        }
+
+        guard case .object(let wrapper) = value else {
+            return false
+        }
+
+        // `{"version": ..., "value": ...}`: a wrapper with no `value` of its own, or an empty one.
+        if let inner = wrapper["value"] {
+            return inner.isEmptyOrNull
+        }
+
+        return wrapper.keys.allSatisfy { $0 == "version" }
+    }
+
+    private var isEmptyOrNull: Bool {
+        switch self {
+        case .null: true
+        case .array(let items): items.isEmpty
+        case .object(let fields): fields.isEmpty
+        default: false
+        }
+    }
+}
+
 /// Percentage rollout data returned by the API.
 public struct Rollout: Codable, Hashable, Sendable {
     public let target: FlagTarget
@@ -573,6 +613,11 @@ public struct Flag: Codable, Hashable, Sendable {
     public let rules: [Rule]
     public let rollout: Rollout?
 
+    /// False for a flag with no value of its own, whose only published value is in its rollout:
+    /// `target` is then an unreadable placeholder, it is never served, and the rules on it are
+    /// not evaluated. A context outside the rollout is served no value, so the flag is missing.
+    let hasOwnTarget: Bool
+
     public init(
         version: String,
         type: FlagType,
@@ -589,6 +634,7 @@ public struct Flag: Codable, Hashable, Sendable {
         self.target = target
         self.rules = rules
         self.rollout = rollout
+        hasOwnTarget = true
     }
 
     enum CodingKeys: String, CodingKey {
@@ -607,9 +653,23 @@ public struct Flag: Codable, Hashable, Sendable {
         type = try container.decode(FlagType.self, forKey: .type)
         key = try container.decode(String.self, forKey: .key)
         name = try container.decode(String.self, forKey: .name)
-        target = try container.decode(FlagTarget.self, forKey: .target)
         rules = try container.decodeIfPresent([Rule].self, forKey: .rules) ?? []
         rollout = try container.decodeIfPresent(Rollout.self, forKey: .rollout)
+
+        // A target with nothing in it (`[]`, `null`, `{}`, no value, an empty value) next to a rollout
+        // is the state of a flag whose only published value is rolling out. Only the rollout can
+        // serve it, so the flag is kept. Without a rollout nothing changes: a target that fails to
+        // decode drops the flag, and one that holds something this release can't read is kept as it
+        // is, so a rule can still serve over it.
+        let rawTarget = try container.decodeIfPresent(JSONValue.self, forKey: .target)
+
+        if rollout != nil, JSONValue.holdsNothing(target: rawTarget, isJSONFlag: type == .json) {
+            target = FlagTarget(value: .unknown)
+            hasOwnTarget = false
+        } else {
+            target = try container.decode(FlagTarget.self, forKey: .target)
+            hasOwnTarget = true
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -618,7 +678,11 @@ public struct Flag: Codable, Hashable, Sendable {
         try container.encode(type, forKey: .type)
         try container.encode(key, forKey: .key)
         try container.encode(name, forKey: .name)
-        try container.encode(target, forKey: .target)
+        if hasOwnTarget {
+            try container.encode(target, forKey: .target)
+        } else {
+            try container.encode([JSONValue](), forKey: .target)
+        }
         if !rules.isEmpty {
             try container.encode(rules, forKey: .rules)
         }

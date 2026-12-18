@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A flag whose value the SDK can't read is now treated as missing, so `single()` serves your default and `all()` leaves it out. Before, `single()` returned an empty flag (`asString()` was `""`), even when you passed a default. This covers an unreadable base value, an unreadable value on the rule that matches, and an unreadable rollout value. A flag with an unreadable base value still serves a readable value from a matching rule or rollout.
+- A flag with no value of its own and an active rollout is no longer dropped when the rules file is read. That is the state of a flag whose only published value is rolling out, with a `target` of `[]`. A context inside the rollout is now served the rollout value, and `all()` lists the flag. A context outside the rollout, or with no identifier, gets your default, and `all()` leaves the flag out. A flag with an empty `target` and no readable rollout is still treated as missing. Rules on the flag's own, missing value are not evaluated.
 
 ## [2.1.0] - 2026-12-16
 

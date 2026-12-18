@@ -255,13 +255,16 @@ public final class FlagManager {
         return try decoder.decode(RulesEnvelope.self, from: data)
     }
 
-    /// Evaluates the flag for the current context, or returns nil when the value that
-    /// evaluation picks isn't one this SDK release can read, so the caller treats the flag
-    /// as missing. The value is checked after the rollout and the rules have chosen it: a
-    /// readable base value doesn't save an unreadable rule value, and an unreadable base
-    /// value doesn't hide a readable rule value.
+    /// Evaluates the flag for the current context, or returns nil when it has no value for it,
+    /// so the caller treats the flag as missing: the flag has no value of its own and the context
+    /// is outside its rollout, or the value that evaluation picks isn't one this SDK release can
+    /// read. The value is checked after the rollout and the rules have chosen it: a readable base
+    /// value doesn't save an unreadable rule value, and an unreadable base value doesn't hide a
+    /// readable rule value.
     private func evaluateFlag(_ flag: Flag, identifiers: IdentifierMatching) -> Flag? {
-        let evaluated = evaluateSelectedTarget(flag, identifiers: identifiers)
+        guard let evaluated = evaluateSelectedTarget(flag, identifiers: identifiers) else {
+            return nil
+        }
 
         if evaluated.value == .unknown {
             logger.debug("Treating a flag whose value this SDK can't read as missing", metadata: ["key": flag.key])
@@ -271,7 +274,7 @@ public final class FlagManager {
         return evaluated
     }
 
-    private func evaluateSelectedTarget(_ flag: Flag, identifiers: IdentifierMatching) -> Flag {
+    private func evaluateSelectedTarget(_ flag: Flag, identifiers: IdentifierMatching) -> Flag? {
         let selectedTarget: FlagTarget
         let selectedRules: [Rule]
 
@@ -279,6 +282,11 @@ public final class FlagManager {
             selectedTarget = rollout.target
             selectedRules = rollout.rules
         } else {
+            // Nothing to serve outside the rollout, and the rules on that missing value are not evaluated.
+            guard flag.hasOwnTarget else {
+                return nil
+            }
+
             selectedTarget = flag.target
             selectedRules = flag.rules
         }
