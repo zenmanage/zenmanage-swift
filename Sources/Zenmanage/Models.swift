@@ -654,7 +654,18 @@ public struct Flag: Codable, Hashable, Sendable {
         key = try container.decode(String.self, forKey: .key)
         name = try container.decode(String.self, forKey: .name)
         rules = try container.decodeIfPresent([Rule].self, forKey: .rules) ?? []
-        rollout = try container.decodeIfPresent(Rollout.self, forKey: .rollout)
+
+        // A rollout with no value of its own is ignored, rules and all, and the flag's own value is
+        // served as it would be with no rollout. One that holds something this release can't read is
+        // kept: a context it serves is served the flag as missing.
+        let rawRollout = try container.decodeIfPresent(JSONValue.self, forKey: .rollout)
+
+        if case .object(let fields)? = rawRollout,
+           JSONValue.holdsNothing(target: fields["target"], isJSONFlag: type == .json) {
+            rollout = nil
+        } else {
+            rollout = try container.decodeIfPresent(Rollout.self, forKey: .rollout)
+        }
 
         // A target with nothing in it (`[]`, `null`, `{}`, no value, an empty value) next to a rollout
         // is the state of a flag whose only published value is rolling out. Only the rollout can
