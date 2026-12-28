@@ -265,6 +265,27 @@ final class SavedRulesTests: XCTestCase {
         }
     }
 
+    /// A request that takes longer than the TTL. Theirs are due at once, but they are still the newer ones.
+    func testNewerRulesOfAnotherProcessAreUsedEvenPastTheTTL() async throws {
+        let clock = clock
+        let cache = cache
+        api.respond { _ in
+            clock.advance(8)
+            cache.put(rulesFile("theirs", askedAt: clock.wall - 7))
+            return rulesFile("slow")
+        }
+        let client = try Client(api, cache: cache, ttl: 5, clock: clock)
+        let served = try await client.flags.read()
+        XCTAssertEqual(served, "theirs")
+
+        api.comeBack()
+        for _ in 1...3 {
+            let reloaded = try await client.flags.read()
+            XCTAssertEqual(reloaded, "v2")
+        }
+        XCTAssertEqual(api.requests, 2)
+    }
+
     func testWithoutATTLNewerRulesOfAnotherProcessNeverExpireEither() async throws {
         let clock = clock
         let cache = cache

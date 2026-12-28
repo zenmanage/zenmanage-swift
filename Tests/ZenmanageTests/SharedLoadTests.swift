@@ -306,19 +306,34 @@ final class SharedLoadTests: XCTestCase {
         XCTAssertEqual(api.requests, 1)
     }
 
+    /// Runs when its task is cancelled already.
+    private func cancelled<Value: Sendable>(_ call: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        let isCancelled = Gate()
+        let task = Task {
+            await isCancelled.wait()
+            return try await call()
+        }
+        task.cancel()
+        isCancelled.open()
+        return try await result(of: task)
+    }
+
+    func testACancelledCallerWithoutRulesIsCancelledDuringTheWaitToo() async throws {
+        api.goDown()
+        let flags = try Client(api, clock: clock).flags
+        _ = try await flags.read()
+
+        let served = try await cancelled { try await flags.read() }
+        XCTAssertEqual(served, fallback)
+        await assertThrows(CancellationError()) { try await cancelled { try await flags.all().count } }
+        await assertThrows(ZenmanageError.evaluation("Flag not found: flag (rules failed to load: the API is down)")) {
+            try await cancelled { try await flags.single("flag").key }
+        }
+        XCTAssertEqual(api.requests, 1)
+    }
+
     func testACancelledCallerGetsTheRulesThatAreThereAndStartsNoLoad() async throws {
         let client = try Client(api, clock: clock)
-        /// Runs when its task is cancelled already.
-        func cancelled<Value: Sendable>(_ call: @escaping @Sendable () async throws -> Value) async throws -> Value {
-            let isCancelled = Gate()
-            let task = Task {
-                await isCancelled.wait()
-                return try await call()
-            }
-            task.cancel()
-            isCancelled.open()
-            return try await result(of: task)
-        }
         let flags = client.flags
 
         let without = try await cancelled { try await flags.read() }

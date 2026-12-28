@@ -89,7 +89,12 @@ final class RuleStore: @unchecked Sendable {
         let now = clock.now()
         let state = currentState()
 
-        return state.isDue(at: now) ? await loadIfDue() : (state, false)
+        return state.isDue(at: now) ? await loadIfDue() : Self.answer(state)
+    }
+
+    /// A cancelled task still gets rules that are there.
+    private static func answer(_ state: RulesState) -> (state: RulesState, isCancelled: Bool) {
+        (state, state.rules == nil && Task.isCancelled)
     }
 
     /// Loads the rules from the API, with a request made after this was called.
@@ -138,26 +143,22 @@ final class RuleStore: @unchecked Sendable {
     private func loadIfDue() async -> (state: RulesState, isCancelled: Bool) {
         // A cancelled task gets what there is, and starts no load.
         guard !Task.isCancelled else {
-            return stateForCancelled()
+            return Self.answer(currentState())
         }
 
         switch nextStepOfEvaluation() {
         case let .serve(state):
-            return (state, false)
+            return Self.answer(state)
         case let .wait(load):
-            guard await load.settled.wait() else {
-                return stateForCancelled()
-            }
+            _ = await load.settled.wait()
         case let .run(load):
             start(load)
             // Until the rules are saved, not just loaded: a program that evaluates one flag and exits would never save
             // them otherwise.
-            guard await load.ended.wait() else {
-                return stateForCancelled()
-            }
+            _ = await load.ended.wait()
         }
 
-        return (currentState(), false)
+        return Self.answer(currentState())
     }
 
     private func nextStepOfEvaluation() -> EvaluationStep {
@@ -195,11 +196,6 @@ final class RuleStore: @unchecked Sendable {
 
             return .run(newLoad(isRefresh: true))
         }
-    }
-
-    private func stateForCancelled() -> (state: RulesState, isCancelled: Bool) {
-        let state = currentState()
-        return (state, state.rules == nil)
     }
 
     private static func throwError(of load: Load) throws {

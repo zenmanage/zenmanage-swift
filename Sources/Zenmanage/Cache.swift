@@ -6,8 +6,9 @@ import Foundation
 /// be reached, and `set(_:value:ttl:)` gets that longer time. A cache doesn't have to check how old the rules are, because
 /// the entry says when they were requested.
 ///
-/// The SDK calls the cache on a background queue, one call at a time, and never on the main thread. If the cache throws, or
-/// takes longer than 10 seconds, the SDK logs a warning and goes on without it.
+/// The SDK calls the cache on a background queue, never on the main thread. Each `Zenmanage` instance makes one call at a
+/// time, so a cache that several of them share must be thread-safe. If the cache throws, or takes longer than 10 seconds,
+/// the SDK logs a warning and goes on without it.
 ///
 /// A cache may evaluate a flag while the rules are being loaded: it gets the old rules, or the default. If it calls
 /// `refreshRules()` then, that throws. The SDK recognizes such a call by a task-local value, so a cache must not wait for

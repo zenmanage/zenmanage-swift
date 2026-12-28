@@ -101,12 +101,12 @@ public final class FlagManager {
             return createFlagFromDefault(key: key, value: defaultValue)
         }
 
-        if isCancelled {
-            throw ZenmanageError.evaluation("Flag not found: \(key) (cancelled before the rules were loaded)")
-        }
-
         if let error = state.error {
             throw ZenmanageError.evaluation("Flag not found: \(key) (rules failed to load: \(error.localizedDescription))")
+        }
+
+        if isCancelled {
+            throw ZenmanageError.evaluation("Flag not found: \(key) (cancelled before the rules were loaded)")
         }
 
         throw ZenmanageError.evaluation("Flag not found: \(key)")

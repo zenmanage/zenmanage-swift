@@ -134,7 +134,7 @@ A load belongs to no single caller. If the task that called the SDK is cancelled
 What a cancelled call gives you:
 
 - If there are rules in memory, `single()` and `all()` use them.
-- If not, `single()` returns your default. Without one it throws `ZenmanageError.evaluation`. `all()` throws `CancellationError`, so an empty list always means that there are no flags to show.
+- If not, `single()` returns your default. Without one it throws `ZenmanageError.evaluation`. `all()` throws `CancellationError`, so that you don't take an empty list for the answer.
 - `refreshRules()` throws `CancellationError`.
 
 ### What the Cache Keeps
@@ -145,7 +145,7 @@ The rules are cached under the key `zenmanage_rules_v3`. Versions 2.1.0 and 2.1.
 
 When several processes share a cache, a slow load in one of them doesn't put older rules back over newer ones that another has saved. The SDK checks just before it saves, without a lock, so two that save at the same moment can still end with the older rules until the next load.
 
-A cache that throws, or that takes longer than 10 seconds, doesn't break an evaluation. The SDK logs a warning and goes on without it. It calls the cache on a background queue, one call at a time.
+A cache that throws, or that takes longer than 10 seconds, doesn't break an evaluation. The SDK logs a warning and goes on without it. It calls the cache on a background queue. Each `Zenmanage` instance makes one call at a time, so a cache of your own that several of them share must be thread-safe.
 
 A cache or logger that evaluates a flag while the rules are being loaded gets the old rules, or your default. If it calls `refreshRules()` then, that throws. The SDK recognizes such a call by a task-local value, so a cache or logger must not block until one is done that it makes in a detached task or on another queue. The load doesn't see the task-local values of the call that started it either.
 

@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The rules are cached under a new key, `zenmanage_rules_v3`, with the time they were requested in the field `zenmanage_asked_at`. The first load after upgrading fetches the rules once. An app that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL. If your own code reads, writes or deletes the cached rules by name, use the new key. (ZEN-1765)
 - A cancelled `all()` or `refreshRules()` throws `CancellationError`, not `ZenmanageError.fetchRules`, so you can tell it from an outage. A cancelled `all()` that has rules returns them. A cancelled `single()` still returns the flag, or your default if there are no rules. (ZEN-1765)
 - When the rules can't be loaded, the `ZenmanageError.evaluation` that `single()` throws for a flag without a default says why in its message. (ZEN-1765)
-- A load runs in a detached task. A custom cache, logger or `URLProtocol` that read task-local values of the call that started it gets none. A custom `RuleCache` is called on a background queue, one call at a time. If a call takes longer than 10 seconds, the SDK logs a warning and goes on without it. (ZEN-1765)
+- A load runs in a detached task. A custom cache, logger or `URLProtocol` that read task-local values of the call that started it gets none. A custom `RuleCache` is called on a background queue, one call at a time for each `Zenmanage` instance. If a call takes longer than 10 seconds, the SDK logs a warning and goes on without it. (ZEN-1765)
 
 ## [2.1.1] - 2026-12-20
 
