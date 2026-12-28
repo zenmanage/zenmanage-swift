@@ -3,7 +3,7 @@ import XCTest
 @testable import Zenmanage
 
 private let salt = "0123456789abcdef0123456789abcdef"
-private let cacheKey = "zenmanage_rules_v2"
+private let cacheKey = "zenmanage_rules_v3"
 
 /// Digests of the examples in the hashed identifier format, all made with `salt`.
 private enum Digest {
@@ -311,7 +311,7 @@ final class HashedIdentifierTests: XCTestCase {
         serveFromAPI(hashedFile)
         let fetched = try await Zenmanage(configuration: configuration).flags().withContext(user123).single("ctx-equal")
         XCTAssertEqual(fetched.asString(), "match")
-        XCTAssertEqual(try cache.get(cacheKey), hashedFile)
+        XCTAssertEqual(try fileInEntry(of: cache), hashedFile)
 
         URLProtocolMock.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
         let cached = try await Zenmanage(configuration: configuration).flags().withContext(user123).single("ctx-equal")
@@ -335,7 +335,7 @@ final class HashedIdentifierTests: XCTestCase {
         let flag = try await flags.withContext(user123).single("ctx-equal")
 
         XCTAssertEqual(flag.asString(), "match")
-        XCTAssertEqual(try cache.get(cacheKey), hashedFile)
+        XCTAssertEqual(try fileInEntry(of: cache), hashedFile)
         // An app that goes back to the older release still finds only rules it can read.
         XCTAssertEqual(try cache.get("zenmanage_rules"), stale)
     }

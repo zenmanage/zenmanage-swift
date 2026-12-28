@@ -6,14 +6,17 @@ public final class Zenmanage {
 
     public init(configuration: ZenmanageConfiguration) {
         let apiClient = APIClient(configuration: configuration)
-        let ruleEngine = RuleEngine()
 
         flagManager = FlagManager(
             apiClient: apiClient,
-            cache: configuration.cache,
-            ruleEngine: ruleEngine,
-            cacheTTL: configuration.cacheTTL,
-            logger: configuration.logger
+            ruleEngine: RuleEngine(),
+            logger: configuration.logger,
+            ruleStore: RuleStore(
+                source: apiClient,
+                cache: configuration.cache,
+                cacheTTL: configuration.cacheTTL,
+                logger: configuration.logger
+            )
         )
     }
 

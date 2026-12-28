@@ -58,7 +58,7 @@ final class UnreadableFlagValueTests: XCTestCase {
         cache: InMemoryRuleCache = InMemoryRuleCache()
     ) throws -> FlagManager {
         if cachedFirst {
-            try cache.set("zenmanage_rules_v2", value: file, ttl: 3600)
+            try cache.set("zenmanage_rules_v3", value: file, ttl: 3600)
         }
 
         URLProtocolMock.requestHandler = { request in
@@ -198,6 +198,6 @@ final class UnreadableFlagValueTests: XCTestCase {
 
         try await assertMissing(flags, "downloaded")
         // The file is cached as it arrived, so a later release can still read what this one can't.
-        XCTAssertEqual(try cache.get("zenmanage_rules_v2"), file)
+        XCTAssertEqual(try fileInEntry(of: cache), file)
     }
 }

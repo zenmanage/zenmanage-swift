@@ -3,6 +3,8 @@ import Foundation
 /// Configuration for the Zenmanage Swift SDK.
 public final class ZenmanageConfiguration {
     public let environmentToken: String
+    /// How many seconds rules are used before they are loaded again. With 0, rules in memory never expire by themselves,
+    /// and a new process asks the API first.
     public let cacheTTL: TimeInterval
     public let cache: any RuleCache
     public let enableUsageReporting: Bool

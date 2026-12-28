@@ -81,7 +81,7 @@ final class RolloutOnlyFlagTests: XCTestCase {
     private func manager(serving file: String, cachedFirst: Bool) throws -> FlagManager {
         let cache = InMemoryRuleCache()
         if cachedFirst {
-            try cache.set("zenmanage_rules_v2", value: file, ttl: 3600)
+            try cache.set("zenmanage_rules_v3", value: file, ttl: 3600)
         }
 
         URLProtocolMock.requestHandler = { request in
