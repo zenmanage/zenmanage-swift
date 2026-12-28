@@ -196,7 +196,7 @@ public final class ObjCFlagManager: NSObject {
 
         Task {
             do {
-                let flags = try await scopedManager.all().map(ObjCFlag.init)
+                let flags = try await scopedManager.allFromRules().map(ObjCFlag.init)
                 completion(flags, nil)
             } catch {
                 completion(nil, error.zenmanageNSError)

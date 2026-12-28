@@ -1,73 +1,65 @@
 import Foundation
 
-/// The rules in memory. The flags and how their file lists identifiers are replaced
-/// together, so a salt is never used with another file's flags.
-final class FlagStore {
-    private let lock = NSLock()
-    private var rules: RulesEnvelope?
-
-    func currentRules() -> RulesEnvelope? {
-        lock.lock()
-        defer { lock.unlock() }
-        return rules
-    }
-
-    func setRules(_ rules: RulesEnvelope) {
-        lock.lock()
-        self.rules = rules
-        lock.unlock()
-    }
-
-    func clear() {
-        lock.lock()
-        rules = nil
-        lock.unlock()
-    }
-}
-
 /// Fetches, caches, and evaluates flags for the current context.
+///
+/// The first evaluation loads the rules, and the first one after the cache TTL loads them again. A manager and every copy
+/// made from it with `withContext(_:)` or `withDefaults(_:)` share the rules, one load at a time, and the wait of 30
+/// seconds (or the cache TTL if that is shorter) after a load that failed.
 public final class FlagManager {
-    /// Releases before hashed identifiers cached under `zenmanage_rules`. A new key means one
-    /// of them never reads hashed rules after a downgrade.
-    private static let cacheKey = "zenmanage_rules_v2"
-
     private let apiClient: APIClient
-    private let cache: any RuleCache
     private let ruleEngine: RuleEngine
-    private let cacheTTL: TimeInterval
     private let logger: any ZenmanageLogger
-    private let store: FlagStore
+    private let ruleStore: RuleStore
     private let context: Context
     private let defaults: DefaultsCollection
 
     init(
         apiClient: APIClient,
-        cache: any RuleCache,
         ruleEngine: RuleEngine,
-        cacheTTL: TimeInterval,
         logger: any ZenmanageLogger,
-        store: FlagStore = FlagStore(),
+        ruleStore: RuleStore,
         context: Context = Context(type: "anonymous"),
         defaults: DefaultsCollection = DefaultsCollection()
     ) {
         self.apiClient = apiClient
-        self.cache = cache
         self.ruleEngine = ruleEngine
-        self.cacheTTL = cacheTTL
         self.logger = logger
-        self.store = store
+        self.ruleStore = ruleStore
         self.context = context
         self.defaults = defaults
     }
 
-    /// Returns all fetched flags evaluated against the current context.
+    /// Returns all flags in the rules, evaluated against the current context.
     ///
     /// Flags whose type wasn't recognized by this SDK release (e.g. a json flag served
     /// to an SDK that predates json flag support), and flags whose value for this context
     /// isn't one this release can read, are omitted rather than returned with an unusable
     /// value.
+    ///
+    /// This doesn't throw because the rules can't be loaded: the old rules are used. If there are none, it returns the
+    /// entries of the `DefaultsCollection` as flags, in the order of their keys, or an empty array.
+    ///
+    /// - Throws: `CancellationError` if the calling task was cancelled before there were rules. The load goes on.
     public func all() async throws -> [Flag] {
-        let rules = try await ensureRulesLoaded()
+        do {
+            return try await allFromRules()
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            return defaults.keys().compactMap { key in
+                defaults.get(key).map { createFlagFromDefault(key: key, value: $0) }
+            }
+        }
+    }
+
+    /// The same without the defaults: when there are no rules, it throws the reason.
+    func allFromRules() async throws -> [Flag] {
+        let (state, isCancelled) = await ruleStore.current()
+
+        guard let rules = state.rules?.envelope else {
+            throw isCancelled ? CancellationError() : state.error ?? ZenmanageError.fetchRules("The rules are not loaded yet")
+        }
+
         return rules.flags
             .filter { !$0.isUnknownType }
             .compactMap { evaluateFlag($0, identifiers: rules.identifierMatching) }
@@ -81,11 +73,15 @@ public final class FlagManager {
     /// value), is treated the same as a flag that wasn't found: it falls back to
     /// `defaultValue`, then the `DefaultsCollection`, then throws.
     ///
-    /// If loading rules fails outright (e.g. an invalid or unreachable environment token),
-    /// this falls back the same way, rather than propagating the error — the caller should
-    /// still get a usable value when one was provided.
+    /// If the rules can't be loaded, the old rules are used. If there are none, this falls back
+    /// the same way. So does a call whose task is cancelled before there are rules; the load
+    /// goes on for other callers.
+    ///
+    /// - Throws: `ZenmanageError.evaluation` if the flag is missing and has no default. When the
+    ///   last load failed, the message says why.
     public func single(_ key: String, defaultValue: FlagValue? = nil) async throws -> Flag {
-        let rules = await loadRulesOrFallBackToDefaults()
+        let (state, isCancelled) = await ruleStore.current()
+        let rules = state.rules?.envelope
 
         if let rules,
            let flag = rules.flags.first(where: { $0.key == key && !$0.isUnknownType }),
@@ -103,6 +99,14 @@ public final class FlagManager {
         if let defaultValue = defaults.get(key) {
             apiClient.reportUsage(key: key, context: usageContext(), defaultValue: defaultValue)
             return createFlagFromDefault(key: key, value: defaultValue)
+        }
+
+        if isCancelled {
+            throw ZenmanageError.evaluation("Flag not found: \(key) (cancelled before the rules were loaded)")
+        }
+
+        if let error = state.error {
+            throw ZenmanageError.evaluation("Flag not found: \(key) (rules failed to load: \(error.localizedDescription))")
         }
 
         throw ZenmanageError.evaluation("Flag not found: \(key)")
@@ -140,29 +144,25 @@ public final class FlagManager {
         try await single(key, defaultValue: FlagValue.json(defaultValue))
     }
 
-    /// Returns a new flag manager with the supplied evaluation context.
+    /// Returns a new flag manager with the supplied evaluation context. It shares the rules with this one.
     public func withContext(_ context: Context) -> FlagManager {
         FlagManager(
             apiClient: apiClient,
-            cache: cache,
             ruleEngine: ruleEngine,
-            cacheTTL: cacheTTL,
             logger: logger,
-            store: store,
+            ruleStore: ruleStore,
             context: context,
             defaults: defaults
         )
     }
 
-    /// Returns a new flag manager with the supplied defaults collection.
+    /// Returns a new flag manager with the supplied defaults collection. It shares the rules with this one.
     public func withDefaults(_ defaults: DefaultsCollection) -> FlagManager {
         FlagManager(
             apiClient: apiClient,
-            cache: cache,
             ruleEngine: ruleEngine,
-            cacheTTL: cacheTTL,
             logger: logger,
-            store: store,
+            ruleStore: ruleStore,
             context: context,
             defaults: defaults
         )
@@ -173,11 +173,15 @@ public final class FlagManager {
         apiClient.reportUsage(key: key, context: context, defaultValue: defaultValue)
     }
 
-    /// Forces the rules cache to refresh from the network.
+    /// Loads the rules from the API, for this manager and all its copies, with a request made after this was called.
+    ///
+    /// It waits for a load in progress first, but not for the wait after a failed load. Calls that wait at the same time
+    /// share one request.
+    ///
+    /// - Throws: The load error. The old rules then stay in use. `CancellationError` if the calling task was cancelled;
+    ///   the load goes on for other callers.
     public func refreshRules() async throws {
-        logger.info("Refreshing rules from API", metadata: nil)
-        store.clear()
-        _ = try await loadRulesFromAPI()
+        try await ruleStore.refresh()
     }
 
     private func usageContext() -> Context? {
@@ -188,71 +192,6 @@ public final class FlagManager {
     /// the inline parameter if provided, otherwise a `DefaultsCollection` entry.
     private func resolveEffectiveDefault(key: String, defaultValue: FlagValue?) -> FlagValue? {
         defaultValue ?? defaults.get(key)
-    }
-
-    /// Loads the current rules, falling back to nil (so callers fall through to their own
-    /// default handling) if rule-loading fails outright — e.g. an invalid or unreachable
-    /// environment token.
-    private func loadRulesOrFallBackToDefaults() async -> RulesEnvelope? {
-        do {
-            return try await ensureRulesLoaded()
-        } catch {
-            logger.warn("Failed to load rules, falling back to configured defaults", metadata: ["error": error.localizedDescription])
-            return nil
-        }
-    }
-
-    private func ensureRulesLoaded() async throws -> RulesEnvelope {
-        if let rules = store.currentRules() {
-            return rules
-        }
-
-        if let cachedRules = try? cache.get(Self.cacheKey), let rules = try? decodeCachedRules(cachedRules) {
-            logger.debug("Loaded rules from cache", metadata: ["flag_count": "\(rules.flags.count)"])
-            use(rules)
-            return rules
-        }
-
-        return try await loadRulesFromAPI()
-    }
-
-    private func use(_ rules: RulesEnvelope) {
-        if rules.identifierMatching == .unmatchable {
-            logger.warn(
-                "The rules hash identifiers in a way this SDK version cannot match, so no context or segment rule will match. Update the Zenmanage SDK.",
-                metadata: nil
-            )
-        }
-
-        store.setRules(rules)
-    }
-
-    private func loadRulesFromAPI() async throws -> RulesEnvelope {
-        logger.info("Fetching rules from API", metadata: nil)
-
-        let (envelope, payload) = try await apiClient.getRules()
-        use(envelope)
-
-        do {
-            // Cached as it arrived, so a later release can still read what this one skipped.
-            if let serialized = String(data: payload, encoding: .utf8) {
-                try cache.set(Self.cacheKey, value: serialized, ttl: cacheTTL)
-            }
-        } catch {
-            logger.warn("Failed to cache rules", metadata: ["error": error.localizedDescription])
-        }
-
-        return envelope
-    }
-
-    private func decodeCachedRules(_ serialized: String) throws -> RulesEnvelope {
-        guard let data = serialized.data(using: .utf8) else {
-            throw ZenmanageError.cache("Cached rules are not valid UTF-8")
-        }
-
-        let decoder = JSONDecoder()
-        decoder.userInfo[.zenmanageLogger] = logger
-        return try decoder.decode(RulesEnvelope.self, from: data)
     }
 
     /// Evaluates the flag for the current context, or returns nil when it has no value for it,

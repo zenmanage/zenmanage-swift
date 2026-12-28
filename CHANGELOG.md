@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An outage of the API no longer makes every `single()` and `all()` ask it again, up to three times, and wait for it. After a failed load, evaluations wait 30 seconds before they ask again, or the cache TTL if that is shorter. Until then they use the old rules, or your defaults if there are none. `refreshRules()` doesn't wait. (ZEN-1765)
+- Calls at the same time share one load of the rules. Before, each made its own requests. This goes for a flag manager and every copy made from it with `withContext(_:)` or `withDefaults(_:)`. (ZEN-1765)
+- An app that starts while the API can't be reached now uses the rules it last saved, also when they are older than the cache TTL. Before, it got your defaults. The API is still asked first, and the saved rules are used only when that fails. This needs a cache that survives a restart, such as the default `UserDefaultsRuleCache`. (ZEN-1765)
+- `all()` no longer throws when the rules can't be loaded. It returns the old rules' flags. If there are no rules yet, it returns the entries of your `DefaultsCollection`, in the order of their keys, or an empty array. The Objective-C `allWithContext:completion:` still reports the error when there are no rules. (ZEN-1765)
+- `refreshRules()` no longer drops the rules before it has new ones. When it fails it still throws, and your flags keep the rules they had. It waits for a load in progress before it makes its own request. (ZEN-1765)
+- A failed load logs one warning, not one for every evaluation. It says why the load failed, and if the old rules or your defaults are served. Each attempt still logs `Failed to fetch rules`. (ZEN-1765)
+- A task that is cancelled while it waits for the rules no longer breaks off the load, which others may be waiting for, and no longer logs warnings. (ZEN-1765)
+- A slow load no longer puts older rules back in the cache when another process, such as an app extension, has saved newer ones in the meantime. (ZEN-1765)
+- `UserDefaultsRuleCache` no longer deletes an entry when it reads one that has expired or can't be decoded. Another process may have just replaced it. The next save replaces it. (ZEN-1765)
+- With an infinite `cacheTTL`, `UserDefaultsRuleCache` failed to save the rules. (ZEN-1765)
+
+### Changed
+
+- The rules are loaded again after the cache TTL, which is an hour unless you set it. Before, an app that had loaded its rules kept them until you called `refreshRules()` or the app was started again. The first call after the TTL waits for the new rules, and other calls use the old ones in the meantime. With a `cacheTTL` of 0, rules in memory still never expire by themselves. (ZEN-1765)
+- The cache keeps the rules for 30 days past the cache TTL. A custom `RuleCache` now gets that longer time as the `ttl` of `set(_:value:ttl:)`, 68 years at most. (ZEN-1765)
+- The rules are cached under a new key, `zenmanage_rules_v3`, with the time they were requested in the field `zenmanage_asked_at`. The first load after upgrading fetches the rules once. An app that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL. If your own code reads, writes or deletes the cached rules by name, use the new key. (ZEN-1765)
+- A cancelled `all()` or `refreshRules()` throws `CancellationError`, not `ZenmanageError.fetchRules`, so you can tell it from an outage. A cancelled `all()` that has rules returns them. A cancelled `single()` still returns the flag, or your default if there are no rules. (ZEN-1765)
+- When the rules can't be loaded, the `ZenmanageError.evaluation` that `single()` throws for a flag without a default says why in its message. (ZEN-1765)
+- A load runs in a detached task. A custom cache, logger or `URLProtocol` that read task-local values of the call that started it gets none. A custom `RuleCache` is called on a background queue, one call at a time. If a call takes longer than 10 seconds, the SDK logs a warning and goes on without it. (ZEN-1765)
+
 ## [2.1.1] - 2026-12-20
 
 ### Fixed

@@ -37,14 +37,18 @@ final class UserDefaultsRuleCacheTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: "rules"))
     }
 
-    func testExpiredValueIsTreatedAsMissingAndRemoved() throws {
+    /// Another process, such as an app extension, may have just written a new entry, so a read deletes nothing.
+    func testExpiredValueIsTreatedAsMissingAndStays() throws {
         try cache.set("rules", value: "stale", ttl: -10)
 
         XCTAssertNil(try cache.get("rules"))
-        XCTAssertNil(defaults.data(forKey: "test.ns.rules"))
+        XCTAssertNotNil(defaults.data(forKey: "test.ns.rules"))
+
+        try cache.set("rules", value: "new", ttl: 10)
+        XCTAssertEqual(try cache.get("rules"), "new")
     }
 
-    func testUndecodableEntryThrowsAndIsRemoved() {
+    func testUndecodableEntryThrowsAndStays() {
         defaults.set(Data("not json".utf8), forKey: "test.ns.rules")
 
         XCTAssertThrowsError(try cache.get("rules")) { error in
@@ -52,7 +56,7 @@ final class UserDefaultsRuleCacheTests: XCTestCase {
                 return XCTFail("Expected a cache error, got \(error)")
             }
         }
-        XCTAssertNil(defaults.data(forKey: "test.ns.rules"))
+        XCTAssertNotNil(defaults.data(forKey: "test.ns.rules"))
     }
 
     func testDeleteRemovesOnlyTheNamedKey() throws {
@@ -111,6 +115,15 @@ final class InMemoryRuleCacheTests: XCTestCase {
         try cache.set("rules", value: "stale", ttl: -1)
 
         XCTAssertNil(try cache.get("rules"))
+    }
+
+    func testAnExpiredValueIsTheOnlyOneRemoved() throws {
+        let cache = InMemoryRuleCache()
+        try cache.set("old", value: "1", ttl: -1)
+        try cache.set("good", value: "2", ttl: 60)
+
+        XCTAssertNil(try cache.get("old"))
+        XCTAssertEqual(try cache.get("good"), "2")
     }
 
     func testDeleteAndClear() throws {

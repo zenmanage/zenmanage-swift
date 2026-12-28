@@ -7,7 +7,8 @@ Add Zenmanage feature flags to iOS apps with a native Swift package that mirrors
 ## Features
 
 - Native Swift implementation for iOS and Apple platform apps
-- Local rule evaluation after a single rules fetch
+- Local rule evaluation, with no request per flag
+- Keeps your flags working in an outage, with the last rules it had
 - Percentage rollouts with deterministic CRC32B bucketing
 - `UserDefaults` cache by default, plus in-memory and null cache options
 - Async/await-friendly public API
@@ -75,7 +76,7 @@ let configuration = try ZenmanageConfiguration(
 let sdk = Zenmanage(configuration: configuration)
 ```
 
-`requestTimeout` is how long, in seconds, a request may wait for data before it fails (default `10`, the same as the other Zenmanage SDKs). Usage reports are capped at 5 seconds. A rules fetch makes up to three attempts, each with two requests (the rules location, then the rules file), after which `single()` falls back to your default value. A request that answers 401, 403 or 404 is not retried: a wrong key or a missing file won't fix itself, so `single()` falls back at once. In the worst case of a network that never answers that is about a minute at the default; lower `requestTimeout` if you'd rather give up sooner. Pass your own `urlSession` if you need proxy or certificate-pinning behavior.
+`requestTimeout` is how long, in seconds, a request may wait for data before it fails (default `10`, the same as the other Zenmanage SDKs). Usage reports are capped at 5 seconds. A rules fetch makes up to three attempts, each with two requests (the rules location, then the rules file), after which the load has failed and [the old rules or your defaults](#when-the-api-cant-be-reached) are used. A request that answers 401, 403 or 404 is not retried: a wrong key or a missing file won't fix itself. In the worst case of a network that never answers, a load takes about a minute at the default; lower `requestTimeout` if you'd rather give up sooner. Pass your own `urlSession` if you need proxy or certificate-pinning behavior.
 
 ### Cache Options
 
@@ -95,6 +96,58 @@ let uncached = try Zenmanage(
     cache: NullRuleCache()
 )
 ```
+
+- `UserDefaultsRuleCache`: the default. It survives a restart. An app and its extensions can share one, with the `UserDefaults` of their app group.
+- `InMemoryRuleCache`: empty after a restart.
+- `NullRuleCache`: nothing is saved. The rules stay in memory, and each start of the app loads them from the API.
+
+You can also pass a `RuleCache` of your own. See [What the Cache Keeps](#what-the-cache-keeps) for what it gets.
+
+`cacheTTL` is in seconds, an hour unless you set it. With 0, rules in memory never expire by themselves, and a new process asks the API first.
+
+## Loading the Rules
+
+The first evaluation loads the rules, and the first one after the cache TTL loads them again. Rules that come from the cache are used for the rest of their TTL. The time that a device sleeps counts.
+
+The call that starts a load waits until it is done. During a reload, all other calls use the old rules and don't wait. There is never more than one load at a time, and it never runs on the main thread.
+
+A flag manager and every copy made from it with `withContext(_:)` or `withDefaults(_:)` share the rules, so one load or refresh serves them all.
+
+`refreshRules()` always asks the API, with a request made after you called it. If a load is in progress, it waits for that one first. Calls that wait at the same time share one request. To pick up a change as soon as the app comes back to the foreground, call it there:
+
+```swift
+try await sdk.flags().refreshRules()
+```
+
+### When the API Can't Be Reached
+
+- Flags keep the values they had. If there are no rules yet, `single()` serves your default and `all()` returns the entries of your `DefaultsCollection`. Only `single()` for a flag with no default throws `ZenmanageError.evaluation`, as it does for any missing flag. Its message says why the rules failed to load.
+- After a failed load, no evaluation asks the API again for 30 seconds, or for the cache TTL if that is shorter. `refreshRules()` doesn't wait. If it fails it throws, your flags keep the rules they had, and the 30 seconds start again.
+- Each failed load logs one warning to your `ZenmanageLogger`. It gives the reason, and says if the old rules or your defaults are served. Each of its attempts also logs `Failed to fetch rules`.
+- An app that is started again uses the rules it last saved, also if they are older than the cache TTL. The API is still asked first. This needs a cache that survives a restart, such as `UserDefaultsRuleCache`.
+- The call that tries again waits for the result. If the API accepts connections but never answers, that takes about 30 seconds at the default `requestTimeout`: three attempts of 10 seconds.
+
+### Cancellation
+
+A load belongs to no single caller. If the task that called the SDK is cancelled, the call stops waiting at once, and the load goes on for the other callers and for the next call. That is not a failed load: nothing is logged and there is no wait. A task that is already cancelled starts no load.
+
+What a cancelled call gives you:
+
+- If there are rules in memory, `single()` and `all()` use them.
+- If not, `single()` returns your default. Without one it throws `ZenmanageError.evaluation`. `all()` throws `CancellationError`, so an empty list always means that there are no flags to show.
+- `refreshRules()` throws `CancellationError`.
+
+### What the Cache Keeps
+
+The cache keeps the rules for 30 days past the TTL, for a start while the API can't be reached. A custom `RuleCache` gets that longer time as the `ttl` of `set(_:value:ttl:)`. It doesn't have to check how old the rules are, because the entry says when the API was asked for them, in the field `zenmanage_asked_at`. An entry without that field, such as a file you put there yourself, counts as new. The rest of the file is saved as it arrived.
+
+The rules are cached under the key `zenmanage_rules_v3`. Versions 2.1.0 and 2.1.1 used `zenmanage_rules_v2`, and those before them `zenmanage_rules`. The SDK doesn't read the old keys, so the first load after upgrading fetches the rules once. An app that goes back to an older version doesn't read the new key, so it never gets rules that were kept past the TTL.
+
+When several processes share a cache, a slow load in one of them doesn't put older rules back over newer ones that another has saved. The SDK checks just before it saves, without a lock, so two that save at the same moment can still end with the older rules until the next load.
+
+A cache that throws, or that takes longer than 10 seconds, doesn't break an evaluation. The SDK logs a warning and goes on without it. It calls the cache on a background queue, one call at a time.
+
+A cache or logger that evaluates a flag while the rules are being loaded gets the old rules, or your default. If it calls `refreshRules()` then, that throws. The SDK recognizes such a call by a task-local value, so a cache or logger must not block until one is done that it makes in a detached task or on another queue. The load doesn't see the task-local values of the call that started it either.
 
 ## Context-Based Evaluation
 
@@ -245,4 +298,4 @@ CI fails below 90% line coverage and also builds the package for iOS, which `swi
 xcodebuild -scheme ZenmanageSwift -destination 'generic/platform=iOS' build
 ```
 
-The suite covers configuration validation and request timeouts, the `UserDefaults`, in-memory and null caches (including a cache that can't be read or written), rule evaluation against the payload shape the API serves, rule ordering by `position`, rollout bucketing, rule fetching, default handling, json flag decoding and coercion, tolerating unrecognized flag types and flags it can't read, hashed identifiers, and the Objective-C bridge.
+The suite covers configuration validation and request timeouts, the `UserDefaults`, in-memory and null caches (including a cache that can't be read or written), rule evaluation against the payload shape the API serves, rule ordering by `position`, rollout bucketing, rule fetching, sharing loads between callers, the wait after a failed load, saved rules, cancellation, a stress test, default handling, json flag decoding and coercion, tolerating unrecognized flag types and flags it can't read, hashed identifiers, and the Objective-C bridge.
