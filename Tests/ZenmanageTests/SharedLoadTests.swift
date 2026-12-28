@@ -440,10 +440,18 @@ final class SharedLoadTests: XCTestCase {
 
     // MARK: Lifetime
 
+    private final class Weak {
+        private(set) weak var value: RuleStore?
+
+        init(_ value: RuleStore?) {
+            self.value = value
+        }
+    }
+
     func testALoadGoesOnForWhoeverWaitsWhenTheManagerIsGone() async throws {
         let (arrived, answer) = hold(api)
         var client: Client? = try Client(api, clock: clock)
-        weak let store = client?.store
+        let store = Weak(client?.store)
         let call = read(try XCTUnwrap(client).flags)
         await arrived.wait()
         client = nil
@@ -451,23 +459,23 @@ final class SharedLoadTests: XCTestCase {
 
         let served = try await result(of: call)
         XCTAssertEqual(served, "v1")
-        await until("the store is released") { store == nil }
+        await until("the store is released") { store.value == nil }
     }
 
     func testALoadThatNobodyWaitsForKeepsNothingAliveAfterwards() async throws {
         let cache = TestCache()
         let (arrived, answer) = hold(api)
         var client: Client? = try Client(api, cache: cache, clock: clock)
-        weak let store = client?.store
+        let store = Weak(client?.store)
         let call = read(try XCTUnwrap(client).flags)
         await arrived.wait()
         call.cancel()
         _ = try await result(of: call)
         client = nil
-        XCTAssertNotNil(store)
+        XCTAssertNotNil(store.value)
 
         answer.open()
-        await until("the store is released") { store == nil }
+        await until("the store is released") { store.value == nil }
         // For the next start of the app.
         XCTAssertEqual(cache.saves.value.count, 1)
     }
